@@ -38,6 +38,7 @@ const PROFILE_KEYS = new Set([
   'zapscriptname',
   'zestStatements',
   'zestCurIndex',
+  'zestWindowState',
 ]);
 
 const INCOGNITO_PREFIX = 'incognito.';

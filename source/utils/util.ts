@@ -58,4 +58,22 @@ function sleep(msec: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-export {downloadJson, sleep};
+/**
+ * Quotes the text so that it is matched literally by a Java regular
+ * expression, the same as Java's Pattern.quote.
+ */
+function quoteRegex(text: string): string {
+  return `\\Q${text.split('\\E').join('\\E\\\\E\\Q')}\\E`;
+}
+
+/**
+ * Converts the quoted parts (\Q...\E) of a Java regular expression, which
+ * JavaScript does not support, into escaped text.
+ */
+function toJsRegex(pattern: string): string {
+  return pattern.replace(/\\Q([\s\S]*?)(?:\\E|$)/g, (_, text: string) =>
+    text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  );
+}
+
+export {downloadJson, quoteRegex, sleep, toJsRegex};

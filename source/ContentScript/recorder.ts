@@ -36,6 +36,7 @@ import {getPath, markClassAsDynamic, snapshotInputClass} from './util';
 import {downloadJson} from '../utils/util';
 import {profileSync} from '../utils/profileStorage';
 import {
+  DEFAULT_WINDOW_HANDLE,
   GET_ZEST_SCRIPT,
   STOP_RECORDING,
   ZAP_FLOATING_DIV,
@@ -58,6 +59,8 @@ class Recorder {
   curFrame = 0;
 
   active = false;
+
+  windowHandle: string = DEFAULT_WINDOW_HANDLE;
 
   haveListenersBeenAdded = false;
 
@@ -124,7 +127,11 @@ class Recorder {
 
   sendScrollToToZap(elementLocator: ElementLocator, waitForMsec: number): void {
     this.sendZestScriptToZAP(
-      new ZestStatementElementScrollTo(elementLocator, waitForMsec),
+      new ZestStatementElementScrollTo(
+        elementLocator,
+        waitForMsec,
+        this.windowHandle
+      ),
       {sendCache: false, notify: false}
     );
   }
@@ -151,20 +158,20 @@ class Recorder {
     }
     if (this.curLevel > level) {
       while (this.curLevel > level) {
-        this.sendZestScriptToZAP(new ZestStatementSwitchToFrame(-1), {
-          sendCache: true,
-          notify: true,
-        });
+        this.sendZestScriptToZAP(
+          new ZestStatementSwitchToFrame(-1, '', this.windowHandle),
+          {sendCache: true, notify: true}
+        );
         this.curLevel -= 1;
       }
       this.curFrame = frameIndex;
     } else {
       this.curLevel += 1;
       this.curFrame = frameIndex;
-      this.sendZestScriptToZAP(new ZestStatementSwitchToFrame(frameIndex), {
-        sendCache: true,
-        notify: true,
-      });
+      this.sendZestScriptToZAP(
+        new ZestStatementSwitchToFrame(frameIndex, '', this.windowHandle),
+        {sendCache: true, notify: true}
+      );
     }
     if (this.curLevel !== level) {
       console.log('ZAP Error in switching frames');
@@ -212,7 +219,11 @@ class Recorder {
         const waited = this.getWaited();
         this.sendScrollToToZap(elementLocator, waited);
         this.sendZestScriptToZAP(
-          new ZestStatementElementClick(elementLocator, waited),
+          new ZestStatementElementClick(
+            elementLocator,
+            waited,
+            this.windowHandle
+          ),
           {sendCache: true, notify: true}
         );
       }, 0);
@@ -237,7 +248,7 @@ class Recorder {
     const elementLocator = getPath(event.target as HTMLElement, element);
     this.sendScrollToToZap(elementLocator, waited);
     this.sendZestScriptToZAP(
-      new ZestStatementElementClick(elementLocator, waited),
+      new ZestStatementElementClick(elementLocator, waited, this.windowHandle),
       {sendCache: true, notify: true}
     );
   }
@@ -317,13 +328,21 @@ class Recorder {
       this.baselineValues.set(target, target.value);
     }
     if (hadPreExistingValue) {
-      this.sendZestScriptToZAP(new ZestStatementElementClear(elementLocator), {
-        sendCache: false,
-        notify: false,
-      });
+      this.sendZestScriptToZAP(
+        new ZestStatementElementClear(elementLocator, this.windowHandle),
+        {
+          sendCache: false,
+          notify: false,
+        }
+      );
     }
     this.sendZestScriptToZAP(
-      new ZestStatementElementSendKeys(elementLocator, keys, waited),
+      new ZestStatementElementSendKeys(
+        elementLocator,
+        keys,
+        waited,
+        this.windowHandle
+      ),
       {sendCache: false, notify: true}
     );
     // Now send the cached submit, if there still is one
@@ -379,7 +398,8 @@ class Recorder {
       // Cache the statement as it often occurs before the change event occurs
       this.cachedSubmit = new ZestStatementElementSubmit(
         elementLocator,
-        this.getWaited()
+        this.getWaited(),
+        this.windowHandle
       );
       this.cachedTimeStamp = event.timeStamp;
       // console.log('ZAP Caching submit', this.cachedSubmit);
@@ -686,7 +706,8 @@ class Recorder {
     this.sendZestScriptToZAP(
       new ZestStatementLaunchBrowser(
         this.getBrowserName(),
-        loginUrl !== '' ? loginUrl : window.location.href
+        loginUrl !== '' ? loginUrl : window.location.href,
+        this.windowHandle
       ),
       {sendCache: true, notify: true}
     );
@@ -971,6 +992,10 @@ class Recorder {
         }
       }, 100);
     });
+  }
+
+  setWindowHandle(handle: string): void {
+    this.windowHandle = handle;
   }
 }
 
