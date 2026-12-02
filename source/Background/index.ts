@@ -19,6 +19,7 @@
  */
 import 'emoji-log';
 import Browser, {Cookies, Runtime} from 'webextension-polyfill';
+import {isSeparateProfile, profileLocal} from '../utils/profileStorage';
 import {ReportedStorage} from '../types/ReportedModel';
 import {ZestScript, ZestScriptMessage} from '../types/zestScript/ZestScript';
 import {ZestStatementWindowClose} from '../types/zestScript/ZestStatement';
@@ -42,7 +43,18 @@ console.log('ZAP Service Worker 👋');
 */
 const reportedStorage = new Set<string>();
 const zestScript = new ZestScript();
-const restorePromise = Browser.storage.local
+if (isSeparateProfile()) {
+  // Allow incognito to record to the session
+  const session = Browser.storage.session as unknown as {
+    setAccessLevel?: (options: {accessLevel: string}) => Promise<void>;
+  };
+  session
+    .setAccessLevel?.({accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS'})
+    .catch((e: unknown) =>
+      console.log('ZAP could not share the session storage', e)
+    );
+}
+const restorePromise = profileLocal
   .get({zestStatements: [], zestCurIndex: 1})
   .then((saved) => {
     zestScript.restoreStatements(
@@ -193,7 +205,7 @@ function inOrder<T>(change: () => Promise<T> | T): Promise<T> {
 }
 
 function storeScript(): Promise<void> {
-  return Browser.storage.local
+  return profileLocal
     .set({
       zestStatements: zestScript.getStatements(),
       zestCurIndex: zestScript.getCurIndex(),
@@ -269,7 +281,7 @@ async function handleMessage(
         // Only change the script once the new one has been stored, so that if
         // storing fails the script and what is stored stay the same
         const prepared = zestScript.prepareStatements(request.data);
-        await Browser.storage.local.set({
+        await profileLocal.set({
           zestStatements: prepared.statements,
           zestCurIndex: prepared.curIndex,
         });

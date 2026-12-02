@@ -41,6 +41,7 @@ import {
 } from '../utils/zestEdit';
 import i18n from '../utils/i18n';
 import {downloadJson} from '../utils/util';
+import {profileChanges, profileSync} from '../utils/profileStorage';
 import {ZestScriptMessage} from '../types/zestScript/ZestScript';
 import {askConfirm, closeDialogs, openEditor} from './dialogs';
 import ScriptPlayer, {RunMode, StatementState} from './player';
@@ -198,7 +199,7 @@ function addActionButton(
 }
 
 async function storedTitle(): Promise<string> {
-  const items = await Browser.storage.sync.get({zapscriptname: ''});
+  const items = await profileSync.get({zapscriptname: ''});
   return items.zapscriptname as string;
 }
 
@@ -245,7 +246,7 @@ async function saveStatements(
       pushed = true;
     }
     if (title !== undefined && title !== previousTitle) {
-      await Browser.storage.sync.set({zapscriptname: title});
+      await profileSync.set({zapscriptname: title});
       titleChanged = true;
     }
     await Browser.runtime.sendMessage({
@@ -272,7 +273,7 @@ async function saveStatements(
     }
     if (titleChanged) {
       try {
-        await Browser.storage.sync.set({zapscriptname: previousTitle});
+        await profileSync.set({zapscriptname: previousTitle});
       } catch {
         // Nothing more can be done
       }
@@ -669,7 +670,7 @@ async function runScript(): Promise<void> {
 }
 
 async function loadRecordingState(): Promise<void> {
-  const items = await Browser.storage.sync.get({zaprecordingactive: false});
+  const items = await profileSync.get({zaprecordingactive: false});
   recording = items.zaprecordingactive as boolean;
   if (recording && scriptLoaded) {
     messageElement.textContent = recordingNote(statementCount);
@@ -721,7 +722,8 @@ function storedScriptChanged(stored: unknown): void {
   }
 }
 
-Browser.storage.onChanged.addListener((changes, areaName) => {
+Browser.storage.onChanged.addListener((allChanges, areaName) => {
+  const changes = profileChanges(allChanges, areaName);
   if (changes.zaprecordingactive) {
     recording = changes.zaprecordingactive.newValue === true;
     // The script is replaced by a new recording, so old undo states are stale
@@ -742,7 +744,7 @@ Browser.storage.onChanged.addListener((changes, areaName) => {
       loadScript();
     }
   }
-  if (areaName === 'local' && changes.zestStatements) {
+  if (changes.zestStatements) {
     storedScriptChanged(changes.zestStatements.newValue);
   }
 });

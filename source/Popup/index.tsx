@@ -32,6 +32,7 @@ import {
 } from '../utils/constants';
 import {downloadJson} from '../utils/util';
 import showOrCreateTab, {openInBackgroundIfClosed} from '../utils/tabs';
+import {profileSync} from '../utils/profileStorage';
 import {ZestScriptMessage} from '../types/zestScript/ZestScript';
 
 const STOP = i18n.t('stop');
@@ -112,7 +113,7 @@ async function restoreState(): Promise<void> {
   helpIcon.title = HELP;
   loginUrlInput.placeholder = LOGIN_URL;
   scriptNameInput.placeholder = SCRIPT_NAME;
-  Browser.storage.sync
+  profileSync
     .get({
       zaprecordingactive: false,
       zapscriptname: '',
@@ -143,33 +144,43 @@ function stopRecording(): void {
   stoppedAnimation();
   sendMessageToContentScript(ZAP_STOP_RECORDING);
   Browser.runtime.sendMessage({type: STOP_RECORDING});
-  Browser.storage.sync.set({
+  profileSync.set({
     zaprecordingactive: false,
   });
 }
 
-function startRecording(): void {
+/**
+ * The window the popup is in, if it can be known.
+ */
+function currentWindowId(): Promise<number | undefined> {
+  return Browser.windows.getCurrent().then(
+    (win) => win.id,
+    () => undefined
+  );
+}
+
+function startRecording(windowId?: number): void {
   startedAnimation();
-  Browser.storage.sync.set({
+  profileSync.set({
     initScript: true,
     loginUrl: loginUrlInput.value,
     startTime: loginUrlInput.value !== '' ? Date.now() : 0,
   });
   sendMessageToContentScript(ZAP_START_RECORDING);
   Browser.runtime.sendMessage({type: RESET_ZEST_SCRIPT});
-  Browser.storage.sync.set({
+  profileSync.set({
     zaprecordingactive: true,
   });
   // Show the script as it is recorded, but without taking the user away from
   // the page that they are recording
-  openInBackgroundIfClosed('script.html').catch((error) =>
+  openInBackgroundIfClosed('script.html', windowId).catch((error) =>
     console.log(`Could not open the script viewer: ${error}`)
   );
 }
 
 function toggleRecording(e: Event): void {
   e.preventDefault();
-  Browser.storage.sync.get({zaprecordingactive: false}).then((items) => {
+  profileSync.get({zaprecordingactive: false}).then((items) => {
     if (items.zaprecordingactive) {
       stopRecording();
       console.log('active');
@@ -184,7 +195,7 @@ function toggleRecording(e: Event): void {
           .then(
             (tab) => {
               startTab = tab;
-              startRecording();
+              startRecording(tab.windowId);
               Browser.tabs.update(tab.id, {active: true});
               closePopup();
             },
@@ -193,8 +204,10 @@ function toggleRecording(e: Event): void {
             }
           );
       } else {
-        startRecording();
-        closePopup();
+        currentWindowId().then((windowId) => {
+          startRecording(windowId);
+          closePopup();
+        });
       }
     }
   });
@@ -206,7 +219,10 @@ function openOptionsPage(): void {
 }
 
 async function openScriptPage(): Promise<void> {
-  const {tab, existed} = await showOrCreateTab('script.html');
+  const {tab, existed} = await showOrCreateTab(
+    'script.html',
+    await currentWindowId()
+  );
   if (existed && tab.id !== undefined) {
     // Show the latest script in the tab that was already open
     // The viewer is an extension page, so it is reached by runtime messaging
@@ -238,14 +254,14 @@ function downloadZestScript(
   );
 
   Browser.runtime.sendMessage({type: RESET_ZEST_SCRIPT});
-  Browser.storage.sync.set({
+  profileSync.set({
     zaprecordingactive: false,
   });
   closePopup();
 }
 
 async function handleSaveScript(): Promise<void> {
-  const storageItems = await Browser.storage.sync.get({
+  const storageItems = await profileSync.get({
     zaprecordingactive: false,
   });
   if (storageItems.zaprecordingactive) {
@@ -260,7 +276,7 @@ async function handleSaveScript(): Promise<void> {
 
 function handleScriptNameChange(e: Event): void {
   const {value} = e.target as HTMLInputElement;
-  Browser.storage.sync.set({
+  profileSync.set({
     zapscriptname: value,
   });
   sendMessageToContentScript(UPDATE_TITLE, value);

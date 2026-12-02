@@ -3,6 +3,10 @@ All notable changes to the full browser extension will be documented in this fil
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+### Changed
+- In Chrome, recordings in incognito windows are kept separate from the ones in normal windows, so each has its own recording and Script Viewer.
+
 ## 0.3.1 - 2026-10-29
 ### Fixed
 - Shadow DOM workaround when replaying.

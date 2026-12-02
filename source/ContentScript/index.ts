@@ -18,6 +18,7 @@
  * limitations under the License.
  */
 import Browser, {Runtime} from 'webextension-polyfill';
+import {profileSync} from '../utils/profileStorage';
 import {
   ReportedElement,
   ReportedObject,
@@ -113,7 +114,7 @@ function reportAllStorage(): void {
 }
 
 function withZapEnableSetting(fn: () => void): void {
-  Browser.storage.sync.get({zapenable: false}).then((items) => {
+  profileSync.get({zapenable: false}).then((items) => {
     console.log(`ZAP withZapEnableSetting ${items.zapenable}`);
     if (items.zapenable) {
       fn();
@@ -122,7 +123,7 @@ function withZapEnableSetting(fn: () => void): void {
 }
 
 function withZapRecordingActive(fn: () => void): void {
-  Browser.storage.sync.get({zaprecordingactive: false}).then((items) => {
+  profileSync.get({zaprecordingactive: false}).then((items) => {
     console.log(`ZAP withZapRecordingActive ${items.zaprecordingactive}`);
     if (items.zaprecordingactive) {
       fn();
@@ -390,7 +391,7 @@ async function configureExtension(): Promise<void> {
 
     console.log('ZAP Configure', enable, record);
     try {
-      await Browser.storage.sync.set({
+      await profileSync.set({
         zapurl: window.location.href.split('?')[0],
         zapenable: enable,
         zaprecordingactive: record,
@@ -410,7 +411,7 @@ async function configureExtension(): Promise<void> {
 async function injectScript(): Promise<boolean> {
   await configureExtension();
   withZapRecordingActive(() => {
-    Browser.storage.sync
+    profileSync
       .get({initScript: false, loginUrl: '', startTime: 0})
       .then((items) => {
         console.log(

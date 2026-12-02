@@ -26,13 +26,23 @@ jest.mock('webextension-polyfill', () => ({
   __esModule: true,
   default: {
     runtime: {getURL: jest.fn((page: string) => `ext://id/${page}`)},
-    tabs: {query: jest.fn(), update: jest.fn(), create: jest.fn()},
+    tabs: {
+      query: jest.fn(),
+      update: jest.fn(),
+      create: jest.fn(),
+      remove: jest.fn(),
+    },
     windows: {update: jest.fn()},
   },
 }));
 
 const mocks = Browser as unknown as {
-  tabs: {query: jest.Mock; update: jest.Mock; create: jest.Mock};
+  tabs: {
+    query: jest.Mock;
+    update: jest.Mock;
+    create: jest.Mock;
+    remove: jest.Mock;
+  };
   windows: {update: jest.Mock};
 };
 
@@ -44,6 +54,7 @@ beforeEach(() => {
     Promise.resolve({id, windowId: 5})
   );
   mocks.tabs.create.mockResolvedValue({id: 99});
+  mocks.tabs.remove.mockResolvedValue(undefined);
   mocks.windows.update.mockResolvedValue({});
 });
 
@@ -52,7 +63,9 @@ test('shows the tab that is already open', async () => {
 
   const result = await showOrCreateTab('script.html');
 
-  expect(mocks.tabs.query).toHaveBeenCalledWith({url: 'ext://id/script.html'});
+  expect(mocks.tabs.query).toHaveBeenCalledWith({
+    url: 'ext://id/script.html',
+  });
   expect(mocks.tabs.update).toHaveBeenCalledWith(3, {active: true});
   expect(mocks.windows.update).toHaveBeenCalledWith(5, {focused: true});
   expect(mocks.tabs.create).not.toHaveBeenCalled();
@@ -145,5 +158,140 @@ describe('opening a page in the background', () => {
     await expect(openInBackgroundIfClosed('script.html')).rejects.toThrow(
       'No window'
     );
+  });
+});
+
+describe('in a given window', () => {
+  test('shows the tab open in that window', async () => {
+    mocks.tabs.query.mockResolvedValue([
+      {id: 3, windowId: 5},
+      {id: 4, windowId: 7},
+    ]);
+
+    const result = await showOrCreateTab('script.html', 7);
+
+    expect(mocks.tabs.update).toHaveBeenCalledWith(4, {active: true});
+    expect(mocks.windows.update).toHaveBeenCalledWith(7, {focused: true});
+    expect(mocks.tabs.create).not.toHaveBeenCalled();
+    expect(result.existed).toBe(true);
+  });
+
+  test('shows the one in another window instead of opening another', async () => {
+    mocks.tabs.query.mockResolvedValue([{id: 3, windowId: 5}]);
+
+    const result = await showOrCreateTab('script.html', 7);
+
+    expect(mocks.tabs.update).toHaveBeenCalledWith(3, {active: true});
+    expect(mocks.windows.update).toHaveBeenCalledWith(5, {focused: true});
+    expect(mocks.tabs.create).not.toHaveBeenCalled();
+    expect(result.existed).toBe(true);
+  });
+
+  test('does not open another if open in another window', async () => {
+    mocks.tabs.query.mockResolvedValue([{id: 3, windowId: 5}]);
+
+    await openInBackgroundIfClosed('script.html', 7);
+
+    expect(mocks.tabs.create).not.toHaveBeenCalled();
+  });
+
+  test('leaves it alone if already open in that window', async () => {
+    mocks.tabs.query.mockResolvedValue([{id: 3, windowId: 7}]);
+
+    await openInBackgroundIfClosed('script.html', 7);
+
+    expect(mocks.tabs.create).not.toHaveBeenCalled();
+  });
+
+  test('opens it in that window if not open', async () => {
+    mocks.tabs.create.mockResolvedValue({id: 99, windowId: 7});
+
+    await openInBackgroundIfClosed('script.html', 7);
+
+    expect(mocks.tabs.create).toHaveBeenCalledWith({
+      url: 'script.html',
+      active: false,
+      windowId: 7,
+    });
+  });
+
+  test('opens it anywhere if the browser refuses that window', async () => {
+    mocks.tabs.create
+      .mockRejectedValueOnce(new Error('Incognito'))
+      .mockResolvedValue({id: 99, windowId: 5});
+
+    await openInBackgroundIfClosed('script.html', 7);
+
+    expect(mocks.tabs.create).toHaveBeenLastCalledWith({
+      url: 'script.html',
+      active: false,
+    });
+  });
+});
+
+describe('with split mode', () => {
+  type Tabs = typeof import('../../source/utils/tabs');
+
+  const browser = Browser as unknown as {
+    runtime: {getManifest?: () => unknown};
+    extension?: {inIncognitoContext: boolean};
+  };
+
+  function loadInProfile(inIncognitoContext = true): Tabs {
+    browser.runtime.getManifest = (): unknown => ({incognito: 'split'});
+    browser.extension = {inIncognitoContext};
+    let loaded: Tabs | undefined;
+    jest.isolateModules(() => {
+      // eslint-disable-next-line global-require
+      loaded = require('../../source/utils/tabs');
+    });
+    return loaded as Tabs;
+  }
+
+  afterEach(() => {
+    delete browser.runtime.getManifest;
+    delete browser.extension;
+  });
+
+  test('in incognito ignores the viewer of the normal windows', async () => {
+    const tabs = loadInProfile();
+    mocks.tabs.query.mockResolvedValue([
+      {id: 3, windowId: 5, incognito: false},
+    ]);
+    mocks.tabs.create.mockResolvedValue({id: 99, windowId: 5});
+
+    const result = await tabs.default('script.html', 7);
+
+    expect(mocks.tabs.remove).not.toHaveBeenCalled();
+    expect(mocks.tabs.update).not.toHaveBeenCalledWith(3, {active: true});
+    expect(result).toEqual({tab: {id: 99, windowId: 5}, existed: false});
+  });
+
+  test('in incognito shows the viewer of the incognito windows', async () => {
+    const tabs = loadInProfile();
+    mocks.tabs.query.mockResolvedValue([
+      {id: 3, windowId: 5, incognito: false},
+      {id: 4, windowId: 7, incognito: true},
+    ]);
+
+    const result = await tabs.default('script.html', 7);
+
+    expect(mocks.tabs.update).toHaveBeenCalledWith(4, {active: true});
+    expect(mocks.tabs.create).not.toHaveBeenCalled();
+    expect(result.existed).toBe(true);
+  });
+
+  test('in normal windows ignores the viewer of incognito', async () => {
+    const tabs = loadInProfile(false);
+    mocks.tabs.query.mockResolvedValue([{id: 4, windowId: 7, incognito: true}]);
+    mocks.tabs.create.mockResolvedValue({id: 99, windowId: 5});
+
+    await tabs.openInBackgroundIfClosed('script.html', 5);
+
+    expect(mocks.tabs.create).toHaveBeenCalledWith({
+      url: 'script.html',
+      active: false,
+      windowId: 5,
+    });
   });
 });

@@ -17,7 +17,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import Browser from 'webextension-polyfill';
+import {profileSync} from '../../utils/profileStorage';
 
 const DEFAULT_STATEMENT_DELAY = 1000;
 
@@ -133,7 +133,7 @@ class ZestScript {
 
   getZestScript(): Promise<ZestScriptMessage> {
     // A failure to read the settings must reject, not leave the caller waiting
-    return Browser.storage.sync
+    return profileSync
       .get({
         zapscriptname: this.title,
         zapstatementdelay: DEFAULT_STATEMENT_DELAY,

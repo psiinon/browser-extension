@@ -18,56 +18,102 @@
  * limitations under the License.
  */
 import Browser from 'webextension-polyfill';
+import {isSeparateProfile, isSplitMode} from './profileStorage';
+
+/**
+ * Looks for a tab already showing one of the extension's pages, of the profile
+ * the caller is in, preferring the one in the given window, if any. Any problem
+ * looking for them (e.g. the browser not supporting the query) is treated as
+ * there being none.
+ */
+async function findTab(
+  page: string,
+  windowId?: number
+): Promise<Browser.Tabs.Tab | undefined> {
+  try {
+    const found = await Browser.tabs.query({
+      url: Browser.runtime.getURL(page),
+    });
+    const tabs = isSplitMode()
+      ? found.filter((t) => t.incognito === isSeparateProfile())
+      : found;
+    return tabs.find((t) => t.windowId === windowId) ?? tabs[0];
+  } catch (e) {
+    console.log('ZAP could not look for an existing tab', e);
+    return undefined;
+  }
+}
+
+async function createTab(
+  page: string,
+  active: boolean,
+  windowId?: number
+): Promise<Browser.Tabs.Tab> {
+  if (windowId !== undefined) {
+    try {
+      return await Browser.tabs.create({url: page, active, windowId});
+    } catch (e) {
+      console.log('ZAP could not open the tab in the window', e);
+    }
+  }
+  return Browser.tabs.create({url: page, active});
+}
+
+/**
+ * Brings the given tab, and its window, to the front, returning undefined if
+ * the tab could not be shown (e.g. it was closed meanwhile).
+ */
+async function showTab(
+  tab: Browser.Tabs.Tab
+): Promise<Browser.Tabs.Tab | undefined> {
+  if (tab.id === undefined) {
+    return undefined;
+  }
+  let updated: Browser.Tabs.Tab | undefined;
+  try {
+    updated = await Browser.tabs.update(tab.id, {active: true});
+  } catch (e) {
+    console.log('ZAP could not show the existing tab', e);
+    return undefined;
+  }
+  if (tab.windowId !== undefined) {
+    try {
+      await Browser.windows.update(tab.windowId, {focused: true});
+    } catch {
+      // The tab is shown, it just may not be in front
+    }
+  }
+  return updated ?? tab;
+}
 
 /**
  * Shows the tab for one of the extension's pages if it is already open,
- * otherwise opens it in a new tab. Any problem looking for an existing tab
- * (e.g. the browser not supporting the query) just results in a new tab.
+ * otherwise opens it in a new tab, in the given window if any.
  */
 async function showOrCreateTab(
-  page: string
+  page: string,
+  windowId?: number
 ): Promise<{tab: Browser.Tabs.Tab; existed: boolean}> {
-  try {
-    const [existing] = await Browser.tabs.query({
-      url: Browser.runtime.getURL(page),
-    });
-    if (existing?.id !== undefined) {
-      const tab = await Browser.tabs.update(existing.id, {active: true});
-      if (existing.windowId !== undefined) {
-        try {
-          await Browser.windows.update(existing.windowId, {focused: true});
-        } catch {
-          // The tab is shown, it just may not be in front
-        }
-      }
-      return {tab: tab ?? existing, existed: true};
-    }
-  } catch (e) {
-    console.log('ZAP could not look for an existing tab', e);
+  const existing = await findTab(page, windowId);
+  const shown = existing && (await showTab(existing));
+  if (shown) {
+    return {tab: shown, existed: true};
   }
-  return {
-    tab: await Browser.tabs.create({url: page, active: true}),
-    existed: false,
-  };
+  return {tab: await createTab(page, true, windowId), existed: false};
 }
 
 /**
  * Makes sure that one of the extension's pages is open, by opening it in a tab
- * behind the current one if it is not. This never switches to the page, so the
- * user stays where they are.
+ * behind the current one (in the given window, if any) if it is not. This
+ * never switches to the page, so the user stays where they are.
  */
-async function openInBackgroundIfClosed(page: string): Promise<void> {
-  try {
-    const [existing] = await Browser.tabs.query({
-      url: Browser.runtime.getURL(page),
-    });
-    if (existing) {
-      return;
-    }
-  } catch (e) {
-    console.log('ZAP could not look for an existing tab', e);
+async function openInBackgroundIfClosed(
+  page: string,
+  windowId?: number
+): Promise<void> {
+  if (!(await findTab(page, windowId))) {
+    await createTab(page, false, windowId);
   }
-  await Browser.tabs.create({url: page, active: false});
 }
 
 export default showOrCreateTab;

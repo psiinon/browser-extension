@@ -38,7 +38,9 @@ jest.mock('webextension-polyfill', () => ({
       create: jest.fn(),
       update: jest.fn(),
       sendMessage: jest.fn(),
+      remove: jest.fn(),
     },
+    windows: {getCurrent: jest.fn(), update: jest.fn()},
     storage: {sync: {get: jest.fn(), set: jest.fn()}},
   },
 }));
@@ -50,7 +52,9 @@ const mocks = Browser as unknown as {
     create: jest.Mock;
     update: jest.Mock;
     sendMessage: jest.Mock;
+    remove: jest.Mock;
   };
+  windows: {getCurrent: jest.Mock; update: jest.Mock};
   storage: {sync: {get: jest.Mock; set: jest.Mock}};
 };
 
@@ -58,6 +62,7 @@ const VIEWER_TAB = {id: 50, windowId: 1};
 const CURRENT_TAB = {id: 1, windowId: 1};
 
 let viewerOpen = false;
+let currentWindowId = 1;
 let recordingActive = false;
 
 function flush(): Promise<void> {
@@ -66,7 +71,7 @@ function flush(): Promise<void> {
   });
 }
 
-const created = (): {url: string; active: boolean}[] =>
+const created = (): {url: string; active: boolean; windowId?: number}[] =>
   mocks.tabs.create.mock.calls.map((c) => c[0]);
 
 async function clickRecord(loginUrl = ''): Promise<void> {
@@ -94,6 +99,7 @@ beforeAll(async () => {
 beforeEach(() => {
   jest.clearAllMocks();
   viewerOpen = false;
+  currentWindowId = 1;
   recordingActive = false;
   mocks.storage.sync.get.mockImplementation(() =>
     Promise.resolve({zaprecordingactive: recordingActive})
@@ -104,9 +110,18 @@ beforeEach(() => {
     }
     return Promise.resolve(viewerOpen ? [VIEWER_TAB] : []);
   });
-  mocks.tabs.create.mockImplementation((options: {url: string}) =>
-    Promise.resolve({id: options.url === 'script.html' ? 2 : 3})
+  mocks.tabs.create.mockImplementation(
+    (options: {url: string; windowId?: number}) =>
+      Promise.resolve({
+        id: options.url === 'script.html' ? 2 : 3,
+        windowId: options.windowId ?? currentWindowId,
+      })
   );
+  mocks.tabs.remove.mockResolvedValue(undefined);
+  mocks.windows.getCurrent.mockImplementation(() =>
+    Promise.resolve({id: currentWindowId})
+  );
+  mocks.windows.update.mockResolvedValue({});
   mocks.tabs.update.mockResolvedValue({});
   mocks.tabs.sendMessage.mockResolvedValue(undefined);
 });
@@ -115,7 +130,28 @@ describe('starting a recording', () => {
   test('opens the script viewer behind the current tab', async () => {
     await clickRecord();
 
-    expect(created()).toEqual([{url: 'script.html', active: false}]);
+    expect(created()).toEqual([
+      {url: 'script.html', active: false, windowId: 1},
+    ]);
+  });
+
+  test('opens the script viewer in the window being recorded', async () => {
+    currentWindowId = 9;
+
+    await clickRecord();
+
+    expect(created()).toEqual([
+      {url: 'script.html', active: false, windowId: 9},
+    ]);
+  });
+
+  test('does not open another script viewer if open in another window', async () => {
+    viewerOpen = true;
+    currentWindowId = 9;
+
+    await clickRecord();
+
+    expect(created()).toEqual([]);
   });
 
   test('does not switch to any tab', async () => {
@@ -165,7 +201,7 @@ describe('starting a recording', () => {
 
     expect(created()).toEqual([
       {url: 'https://example.com/login', active: false},
-      {url: 'script.html', active: false},
+      {url: 'script.html', active: false, windowId: 1},
     ]);
     // The login tab, which is created with the id 3
     expect(mocks.tabs.update).toHaveBeenCalledTimes(1);

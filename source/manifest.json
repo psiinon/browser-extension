@@ -13,7 +13,8 @@
   "description": "A browser extension which allows ZAP to access the client side of a web app.",
   "homepage_url": "https://github.com/zaproxy/browser-extension/",
   "short_name": "ZAP by Checkmarx Extension",
-  "incognito": "spanning",
+  "__chrome__incognito": "split",
+  "__firefox__incognito": "spanning",
 
   "permissions": [
     "tabs",

@@ -34,6 +34,7 @@ import {
 import {ZestScriptMessage} from '../types/zestScript/ZestScript';
 import {getPath, markClassAsDynamic, snapshotInputClass} from './util';
 import {downloadJson} from '../utils/util';
+import {profileSync} from '../utils/profileStorage';
 import {
   GET_ZEST_SCRIPT,
   STOP_RECORDING,
@@ -662,7 +663,7 @@ class Recorder {
 
   initializationScript(loginUrl = '', startTime = 0): void {
     console.log(`ZAP initializationScript ${loginUrl}`);
-    Browser.storage.sync.set({
+    profileSync.set({
       initScript: false,
       loginUrl: '',
       startTime: 0,
@@ -721,7 +722,7 @@ class Recorder {
   stopRecordingUserInteractions(): void {
     console.log('ZAP Stopping Recording User Interactions ...');
     this.handleCachedSubmit();
-    Browser.storage.sync.set({zaprecordingactive: false});
+    profileSync.set({zaprecordingactive: false});
     this.active = false;
     const floatingDiv = document.getElementById(ZAP_FLOATING_DIV);
     if (floatingDiv) {
@@ -806,7 +807,7 @@ class Recorder {
     buttonElement.style.cursor = 'pointer';
     buttonElement.style.fontFamily = 'Roboto';
     buttonElement.textContent = 'Stop Recording';
-    Browser.storage.sync
+    profileSync
       .get({
         downloadScript: false,
       })
@@ -819,7 +820,7 @@ class Recorder {
     buttonElement.addEventListener('click', () => {
       this.stopRecordingUserInteractions();
       Browser.runtime.sendMessage({type: STOP_RECORDING});
-      Browser.storage.sync
+      profileSync
         .get({
           downloadScript: false,
         })
@@ -837,7 +838,7 @@ class Recorder {
                 );
               });
 
-            Browser.storage.sync.set({downloadScript: false});
+            profileSync.set({downloadScript: false});
           }
         });
     });
