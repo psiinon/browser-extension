@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ZAP by Checkmarx Recorder",
-  "version": "0.3.1",
+  "version": "0.3.2",
 
   "icons": {
     "16": "assets/icons/zap16x16.png",
