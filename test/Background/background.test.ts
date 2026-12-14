@@ -238,3 +238,41 @@ describe('a failed read of the settings', () => {
     expect(await statementCount()).toBe(2);
   });
 });
+
+test('statements keep the order they were sent in when the settings are slow to read', async () => {
+  // The settings read for the first statement finishes after the one for the second
+  let release: () => void = () => {};
+  (Browser.storage.sync.get as jest.Mock)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = (): void => resolve({zapurl: 'http://zap/', zapkey: 'key'});
+        })
+    )
+    .mockResolvedValueOnce({zapurl: 'http://zap/', zapkey: 'key'});
+
+  const first = listener(
+    {type: 'zestScript', data: JSON.stringify(comment('first'))},
+    {}
+  );
+  const second = listener(
+    {type: 'zestScript', data: JSON.stringify(comment('second'))},
+    {}
+  );
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+  release();
+  await Promise.all([first, second]);
+
+  const stored = set.mock.calls[set.mock.calls.length - 1][0];
+  expect(
+    stored.zestStatements.map((s: string) => {
+      const {index, comment: text} = JSON.parse(s);
+      return [index, text];
+    })
+  ).toEqual([
+    [1, 'first'],
+    [2, 'second'],
+  ]);
+});

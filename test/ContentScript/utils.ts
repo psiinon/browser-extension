@@ -20,7 +20,7 @@
 import http from 'http';
 import fs, {readdirSync} from 'fs';
 import path from 'path';
-import {By, WebDriver, WebElement} from 'selenium-webdriver';
+import {By, until, WebDriver, WebElement} from 'selenium-webdriver';
 import {ZapServer} from './ZapServer';
 import {BaseDriver} from '../drivers/BaseDriver';
 
@@ -478,4 +478,87 @@ export function downloadScriptName(dir: string): string {
 
 export function readDownloadedScript(dir: string): string {
   return fs.readFileSync(path.join(dir, downloadScriptName(dir)), 'utf8');
+}
+
+/**
+ * Sorts reports into a stable order so they can be compared regardless of the
+ * order they arrived in. The extension sends each object/event report as its
+ * own request without waiting for the previous one, so they can reach the
+ * server in any order.
+ */
+export function inAnyOrder(reports: object[]): object[] {
+  return [...reports].sort((a, b) =>
+    JSON.stringify(a).localeCompare(JSON.stringify(b))
+  );
+}
+
+/**
+ * Runs the assertion after the events have had the usual time to be processed,
+ * then keeps retrying it until it passes or the timeout is reached, to allow
+ * for slow machines (e.g. CI). It never runs earlier than a plain
+ * eventsProcessed() would, so that tests that check something is not reported
+ * still give it the time to be reported.
+ */
+export async function expectEventually(
+  assertion: () => void | Promise<void>,
+  timeout = 15000,
+  minWait = TIMEOUT
+): Promise<void> {
+  const start = Date.now();
+  await eventsProcessed(minWait);
+  for (;;) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await assertion();
+      return;
+    } catch (e) {
+      if (Date.now() - start >= timeout) {
+        throw e;
+      }
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await eventsProcessed(100);
+  }
+}
+
+/**
+ * Waits for the script name typed in the popup to be stored, by reading it in
+ * another popup. The popup stores it as it is typed, so leaving the popup
+ * straight away could lose the last characters.
+ */
+export async function waitForStoredScriptName(
+  driver: BaseDriver,
+  name: string
+): Promise<void> {
+  const wd = await driver.getWebDriver();
+  const original = await wd.getWindowHandle();
+  const popupUrl = await driver.getPopupURL();
+  await wd.wait(async () => {
+    await wd.switchTo().newWindow('tab');
+    try {
+      await wd.get(popupUrl);
+      await pageLoaded(wd);
+      // The popup fills in the name once it has read it
+      await eventsProcessed(100);
+      const input = await wd.findElement(By.id('script-name-input'));
+      return (await input.getAttribute('value')) === name;
+    } finally {
+      await wd.close();
+      await wd.switchTo().window(original);
+    }
+  }, 10000);
+}
+
+/**
+ * Waits for the page to be loaded and for the extension to start recording in
+ * it, which happens after the page has loaded: interacting with the page before
+ * that would not be recorded.
+ */
+export async function recordingStarted(
+  wd: WebDriver,
+  timeout = 10000
+): Promise<void> {
+  await pageLoaded(wd, timeout);
+  // Added once the listeners that record the interactions are in place
+  await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')), timeout);
 }

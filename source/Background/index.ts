@@ -314,6 +314,23 @@ function inOrder<T>(change: () => Promise<T> | T): Promise<T> {
   return result;
 }
 
+/*
+  The ZAP settings are read one message at a time, so that the messages reach the queue above in the order they arrived.
+  Otherwise the reads can finish in any order (seen in Firefox), and, for example, statements sent one after the other get each other's index.
+*/
+let settingsReads: Promise<unknown> = Promise.resolve();
+
+function readZapSettings(): Promise<Record<string, unknown>> {
+  const read = settingsReads.then(() =>
+    Browser.storage.sync.get({
+      zapurl: 'http://zap/',
+      zapkey: 'not set',
+    })
+  );
+  settingsReads = read.catch(() => undefined);
+  return read;
+}
+
 /**
  * The pattern that matches the window with the given URL: the URL without the
  * query and fragment, quoted, so that those, which change between sessions
@@ -592,10 +609,7 @@ async function onMessageHandler(
       return known;
     }
     const popupUrl = typeof message.url === 'string' ? message.url : '';
-    const items = await Browser.storage.sync.get({
-      zapurl: 'http://zap/',
-      zapkey: 'not set',
-    });
+    const items = await readZapSettings();
     // In order with the statements recorded in the pages and with resets
     return inOrder(async () => {
       // Registered while waiting, e.g. by a reload
@@ -643,10 +657,7 @@ async function onMessageHandler(
   }
   const msg = message as MessageEvent;
   let val: number | ZestScriptMessage = 2;
-  const items = await Browser.storage.sync.get({
-    zapurl: 'http://zap/',
-    zapkey: 'not set',
-  });
+  const items = await readZapSettings();
   const result = await handleMessage(
     msg,
     items.zapurl as string,
@@ -677,13 +688,6 @@ function cookieChangeHandler(
 }
 
 Browser.runtime.onMessage.addListener(onMessageHandler);
-
-function getZapSettings(): Promise<Record<string, unknown>> {
-  return Browser.storage.sync.get({
-    zapurl: 'http://zap/',
-    zapkey: 'not set',
-  });
-}
 
 /**
  * Records the close of the popup in the given tab once it had time to send its
@@ -728,11 +732,13 @@ function markPopupClosing(tabId: number): Promise<number | undefined> {
 }
 
 Browser.tabs.onRemoved.addListener(async (tabId) => {
+  // Read straight away, as the statements wait for these before being queued,
+  // so that the ones sent before the popup closed are recorded before its close
+  const settings = readZapSettings();
+  settings.catch(() => undefined);
   await restorePromise;
   if (!popupTabHandles.has(tabId)) return;
-  // As the statements wait for these before being queued, so that the ones
-  // sent before the popup closed are recorded before its close
-  const items = await getZapSettings();
+  const items = await settings;
   const removedAt = await markPopupClosing(tabId);
   if (removedAt !== undefined) {
     await schedulePopupClose(tabId, removedAt, items);
@@ -745,7 +751,7 @@ Browser.tabs.onRemoved.addListener(async (tabId) => {
  */
 async function resumePopupCloses(): Promise<void> {
   const generation = popupGeneration;
-  const items = await getZapSettings();
+  const items = await readZapSettings();
   const pending = Array.from(closingPopupTabs.entries()).map(
     ([tabId, removedAt]) => schedulePopupClose(tabId, removedAt, items)
   );

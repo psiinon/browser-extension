@@ -260,7 +260,34 @@ function downloadZestScript(
   closePopup();
 }
 
+/*
+  The script name is stored as it is typed. The writes are done one at a time,
+  each with the latest name, as otherwise they can finish in any order (seen in
+  Firefox) and leave an older name, e.g. without the last characters, stored.
+*/
+let scriptNameStored: Promise<void> = Promise.resolve();
+let unstoredScriptName: string | undefined;
+
+function storeScriptName(name: string): void {
+  unstoredScriptName = name;
+  scriptNameStored = scriptNameStored
+    .then(() => {
+      if (unstoredScriptName === undefined) {
+        // Already stored by an earlier write
+        return undefined;
+      }
+      const latest = unstoredScriptName;
+      unstoredScriptName = undefined;
+      return profileSync.set({zapscriptname: latest});
+    })
+    .catch((e) => {
+      console.log('ZAP could not store the script name', e);
+    });
+}
+
 async function handleSaveScript(): Promise<void> {
+  // The script is downloaded with the stored name, so it must be the one typed
+  await scriptNameStored;
   const storageItems = await profileSync.get({
     zaprecordingactive: false,
   });
@@ -276,9 +303,7 @@ async function handleSaveScript(): Promise<void> {
 
 function handleScriptNameChange(e: Event): void {
   const {value} = e.target as HTMLInputElement;
-  profileSync.set({
-    zapscriptname: value,
-  });
+  storeScriptName(value);
   sendMessageToContentScript(UPDATE_TITLE, value);
 }
 
