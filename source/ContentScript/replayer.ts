@@ -34,6 +34,16 @@ import {
 } from '../utils/constants';
 import ReplayOverlay from './replayOverlay';
 
+// The statements that act on an element in the page
+const ELEMENT_STATEMENTS = [
+  ZEST_CLIENT_ELEMENT_CLICK,
+  ZEST_CLIENT_ELEMENT_SCROLL_TO,
+  ZEST_CLIENT_ELEMENT_MOUSE_OVER,
+  ZEST_CLIENT_ELEMENT_SEND_KEYS,
+  ZEST_CLIENT_ELEMENT_CLEAR,
+  ZEST_CLIENT_ELEMENT_SUBMIT,
+];
+
 /** What the box on the page shows. The text is translated by the sender. */
 interface ReplayDisplay {
   title: string;
@@ -421,6 +431,10 @@ class Replayer {
     }
     if (type === ZEST_COMMENT) {
       return;
+    }
+    if (!ELEMENT_STATEMENTS.includes(type)) {
+      // Before looking for an element, as the statement may not have a locator
+      throw new ReplayError('script.error.badStatement', {type});
     }
     const needsEnabled =
       type === ZEST_CLIENT_ELEMENT_CLICK ||

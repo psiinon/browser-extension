@@ -29,6 +29,8 @@ jest.mock('webextension-polyfill', () => ({
       create: jest.fn(),
       update: jest.fn(),
       get: jest.fn(),
+      query: jest.fn(),
+      remove: jest.fn(),
       sendMessage: jest.fn(),
       onUpdated: {addListener: jest.fn(), removeListener: jest.fn()},
     },
@@ -42,6 +44,8 @@ const mocks = Browser as unknown as {
     create: jest.Mock;
     update: jest.Mock;
     get: jest.Mock;
+    query: jest.Mock;
+    remove: jest.Mock;
     sendMessage: jest.Mock;
   };
   windows: {create: jest.Mock};
@@ -51,7 +55,11 @@ const launch = {
   elementType: 'ZestClientLaunch',
   url: 'https://example.com/',
 };
-const click = {elementType: 'ZestClientElementClick', type: 'id', element: 'a'};
+const click = {
+  elementType: 'ZestClientElementClick',
+  type: 'id',
+  element: 'a',
+};
 const comment = {elementType: 'ZestComment', comment: 'hi'};
 const close = {elementType: 'ZestClientWindowClose'};
 
@@ -83,6 +91,8 @@ beforeEach(() => {
   mocks.tabs.create.mockResolvedValue({id: 7});
   mocks.tabs.update.mockResolvedValue({});
   mocks.windows.create.mockResolvedValue({tabs: [{id: 9}]});
+  mocks.tabs.query.mockResolvedValue([]);
+  mocks.tabs.remove.mockResolvedValue(undefined);
   mocks.tabs.sendMessage.mockImplementation((_id, message) =>
     Promise.resolve(message.type === 'replayStatement' ? {ok: true} : true)
   );
@@ -610,5 +620,425 @@ describe('which tab belongs to the player', () => {
     expect(player.ownsTab(7)).toBe(true);
     expect(player.ownsTab(8)).toBe(false);
     expect(player.ownsTab(undefined)).toBe(false);
+  });
+});
+
+describe('popup windows', () => {
+  const POPUP_ID = 11;
+  const sleep = {elementType: 'ZestActionSleep', milliseconds: 50};
+  const findPopup = {
+    elementType: 'ZestClientWindowHandle',
+    windowHandle: 'windowHandle2',
+    url: 'https://example\\.com.*',
+    regex: true,
+  };
+  const click2 = {...click, element: 'b', windowHandle: 'windowHandle2'};
+  const close2 = {
+    elementType: 'ZestClientWindowClose',
+    windowHandle: 'windowHandle2',
+  };
+  const mainTab = {id: 7, url: 'https://example.com/'};
+  const popupTab = {
+    id: POPUP_ID,
+    url: 'https://example.com/login?state=x',
+    openerTabId: 7,
+  };
+
+  const wait = (msec: number): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, msec);
+    });
+
+  function sentTo(type: string): number[] {
+    return mocks.tabs.sendMessage.mock.calls
+      .filter((c) => c[1].type === type)
+      .map((c) => c[0]);
+  }
+
+  beforeEach(() => {
+    // The tabs open when the script starts, then the ones it can find
+    mocks.tabs.query
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([mainTab, popupTab]);
+  });
+
+  test('sleeps without sending anything to the page', async () => {
+    const player = new ScriptPlayer('tab');
+    const start = Date.now();
+    const {result, states} = run(player, [launch, sleep]);
+
+    expect(await result).toBe(true);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(45);
+    expect(states).toContainEqual([1, 'ok', undefined]);
+    expect(messagesOfType('replayStatement')).toHaveLength(0);
+  });
+
+  test('stop ends a sleep at once', async () => {
+    const player = new ScriptPlayer('tab');
+    const {result, states} = run(player, [
+      launch,
+      {...sleep, milliseconds: 60000},
+    ]);
+    await wait(50);
+
+    player.stop();
+
+    expect(await result).toBe(false);
+    expect(states).toContainEqual([1, 'failed', 'Stopped']);
+  });
+
+  test('runs statements in the window with their handle', async () => {
+    const player = new ScriptPlayer('tab');
+    const {result, states} = run(player, [
+      launch,
+      click,
+      findPopup,
+      click2,
+      click,
+    ]);
+
+    expect(await result).toBe(true);
+    expect(states.filter((s) => s[1] === 'ok')).toHaveLength(5);
+    expect(sentTo('replayStatement')).toEqual([7, POPUP_ID, 7]);
+    expect(messagesOfType('replayStatement')[1]).toMatchObject({
+      data: click2,
+    });
+  });
+
+  test('does not use a window that is already in use', async () => {
+    // The main tab is listed first and matches the same origin pattern
+    mocks.tabs.query.mockResolvedValue([
+      mainTab,
+      {...popupTab, openerTabId: undefined},
+    ]);
+    const player = new ScriptPlayer('tab');
+    const {result} = run(player, [launch, findPopup, click2]);
+
+    expect(await result).toBe(true);
+    expect(sentTo('replayStatement')).toEqual([POPUP_ID]);
+  });
+
+  test('prefers a window opened by one in use', async () => {
+    mocks.tabs.query.mockResolvedValue([
+      mainTab,
+      {id: 12, url: 'https://example.com/other'},
+      popupTab,
+    ]);
+    const player = new ScriptPlayer('tab');
+    const {result} = run(player, [launch, findPopup, click2]);
+
+    expect(await result).toBe(true);
+    expect(sentTo('replayStatement')).toEqual([POPUP_ID]);
+  });
+
+  test('matches a quoted URL with the same path', async () => {
+    mocks.tabs.query.mockResolvedValue([
+      mainTab,
+      {id: 12, url: 'https://example.com/other?state=x'},
+      {...popupTab, openerTabId: undefined},
+    ]);
+    const player = new ScriptPlayer('tab');
+    const {result} = run(player, [
+      launch,
+      {...findPopup, url: '\\Qhttps://example.com/login\\E.*'},
+      click2,
+    ]);
+
+    expect(await result).toBe(true);
+    expect(sentTo('replayStatement')).toEqual([POPUP_ID]);
+  });
+
+  test('does not match a quoted URL with a different path', async () => {
+    mocks.tabs.query.mockResolvedValue([
+      mainTab,
+      {id: 12, url: 'https://example.com/other?state=x'},
+    ]);
+    const now = Date.now();
+    const clock = jest
+      .spyOn(Date, 'now')
+      .mockReturnValueOnce(now)
+      .mockReturnValue(now + 60000);
+    const player = new ScriptPlayer('tab');
+    const {result, states} = run(player, [
+      launch,
+      {...findPopup, url: '\\Qhttps://example.com/login\\E.*'},
+      click2,
+    ]);
+
+    try {
+      expect(await result).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(states).toContainEqual([
+      1,
+      'failed',
+      'Window not found: windowHandle2',
+    ]);
+  });
+
+  test('matches the exact URL if not a regex', async () => {
+    mocks.tabs.query.mockResolvedValue([
+      mainTab,
+      {id: 12, url: 'https://example.com/login?state=y'},
+      popupTab,
+    ]);
+    const player = new ScriptPlayer('tab');
+    const {result} = run(player, [
+      launch,
+      {...findPopup, url: 'https://example.com/login?state=x', regex: false},
+      click2,
+    ]);
+
+    expect(await result).toBe(true);
+    expect(sentTo('replayStatement')).toEqual([POPUP_ID]);
+  });
+
+  test('waits for the window to be opened', async () => {
+    mocks.tabs.query
+      .mockResolvedValueOnce([mainTab])
+      .mockResolvedValueOnce([mainTab])
+      .mockResolvedValue([mainTab, popupTab]);
+    const player = new ScriptPlayer('tab');
+    const {result} = run(player, [launch, findPopup, click2]);
+
+    expect(await result).toBe(true);
+    expect(mocks.tabs.query).toHaveBeenCalledTimes(4);
+    expect(sentTo('replayStatement')).toEqual([POPUP_ID]);
+  });
+
+  test('does not use a window that was open before the script started', async () => {
+    const recorded = {id: 5, url: 'https://example.com/login?state=old'};
+    mocks.tabs.query.mockReset();
+    mocks.tabs.query
+      .mockResolvedValueOnce([recorded])
+      .mockResolvedValueOnce([recorded, mainTab])
+      .mockResolvedValue([
+        recorded,
+        mainTab,
+        {...popupTab, openerTabId: undefined},
+      ]);
+    const player = new ScriptPlayer('tab');
+    const {result} = run(player, [launch, findPopup, click2]);
+
+    expect(await result).toBe(true);
+    expect(sentTo('replayStatement')).toEqual([POPUP_ID]);
+  });
+
+  test('fails if the window is never opened', async () => {
+    mocks.tabs.query.mockResolvedValue([mainTab]);
+    const now = Date.now();
+    const clock = jest
+      .spyOn(Date, 'now')
+      .mockReturnValueOnce(now)
+      .mockReturnValue(now + 60000);
+    const player = new ScriptPlayer('tab');
+    const {result, states} = run(player, [launch, findPopup, click2]);
+
+    try {
+      expect(await result).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(states).toContainEqual([
+      1,
+      'failed',
+      'Window not found: windowHandle2',
+    ]);
+    expect(messagesOfType('replayStatement')).toHaveLength(0);
+  });
+
+  test('fails a statement for a window that was not found', async () => {
+    const player = new ScriptPlayer('tab');
+    const {result, states} = run(player, [launch, click2]);
+
+    expect(await result).toBe(false);
+    expect(states).toContainEqual([
+      1,
+      'failed',
+      'Window not found: windowHandle2',
+    ]);
+  });
+
+  test('switches back to a window found before', async () => {
+    const findMain = {
+      ...findPopup,
+      windowHandle: 'windowHandle1',
+      url: '\\Qhttps://example.com/\\E.*',
+    };
+    const player = new ScriptPlayer('tab');
+    const {result, states} = run(player, [
+      launch,
+      findPopup,
+      click2,
+      findMain,
+      click,
+      findPopup,
+      click2,
+    ]);
+
+    expect(await result).toBe(true);
+    expect(states.filter((s) => s[1] === 'ok')).toHaveLength(7);
+    expect(sentTo('replayStatement')).toEqual([POPUP_ID, 7, POPUP_ID]);
+    // Only the first find of the popup looked for it
+    expect(mocks.tabs.query).toHaveBeenCalledTimes(2);
+  });
+
+  test('fails to switch back to a window that was closed', async () => {
+    const player = new ScriptPlayer('tab');
+    const {result, states} = run(player, [
+      launch,
+      findPopup,
+      click2,
+      findPopup,
+    ]);
+    mocks.tabs.get.mockImplementation((id) =>
+      id === POPUP_ID && messagesOfType('replayStatement').length > 0
+        ? Promise.reject(new Error('No tab'))
+        : Promise.resolve({status: 'complete'})
+    );
+
+    expect(await result).toBe(false);
+    expect(states).toContainEqual([
+      3,
+      'failed',
+      'Window not found: windowHandle2',
+    ]);
+  });
+
+  test('closes the popup', async () => {
+    const player = new ScriptPlayer('tab');
+    const {result, states} = run(player, [launch, findPopup, close2, click2]);
+
+    expect(await result).toBe(false);
+    expect(mocks.tabs.remove).toHaveBeenCalledWith(POPUP_ID);
+    expect(states).toContainEqual([2, 'ok', undefined]);
+    expect(states).toContainEqual([
+      3,
+      'failed',
+      'Window not found: windowHandle2',
+    ]);
+  });
+
+  test('closing a popup that closed itself is fine', async () => {
+    mocks.tabs.remove.mockRejectedValue(new Error('No tab with id'));
+    const player = new ScriptPlayer('tab');
+    const {result} = run(player, [launch, findPopup, close2]);
+
+    expect(await result).toBe(true);
+  });
+
+  test('a popup that closes itself while acting is fine', async () => {
+    mocks.tabs.sendMessage.mockImplementation((id, message) => {
+      if (id === POPUP_ID && message.type === 'replayStatement') {
+        return Promise.reject(new Error('Receiving end does not exist'));
+      }
+      return Promise.resolve(
+        message.type === 'replayStatement' ? {ok: true} : true
+      );
+    });
+    mocks.tabs.get.mockImplementation((id) =>
+      id === POPUP_ID && messagesOfType('replayStatement').length > 0
+        ? Promise.reject(new Error('No tab'))
+        : Promise.resolve({status: 'complete'})
+    );
+    const player = new ScriptPlayer('tab');
+    const {result} = run(player, [launch, findPopup, click2]);
+
+    expect(await result).toBe(true);
+  });
+
+  test('still does not close the main window', async () => {
+    const player = new ScriptPlayer('tab');
+    const {result, states} = run(player, [
+      launch,
+      close,
+      {...close, windowHandle: 'windowHandle1'},
+    ]);
+
+    expect(await result).toBe(true);
+    expect(states).toContainEqual([1, 'skipped', undefined]);
+    expect(states).toContainEqual([2, 'skipped', undefined]);
+    expect(mocks.tabs.remove).not.toHaveBeenCalled();
+  });
+
+  test('launches in a new tab for another window handle', async () => {
+    mocks.tabs.create.mockResolvedValueOnce({id: 8});
+    const player = new ScriptPlayer('window');
+    const {result} = run(player, [
+      launch,
+      {...launch, url: 'https://example.org/', windowHandle: 'windowHandle2'},
+      click2,
+      {...launch, url: 'https://example.com/again'},
+    ]);
+
+    expect(await result).toBe(true);
+    expect(mocks.windows.create).toHaveBeenCalledTimes(1);
+    expect(mocks.tabs.create).toHaveBeenCalledWith({
+      url: 'https://example.org/',
+      active: true,
+    });
+    expect(mocks.tabs.update).toHaveBeenCalledWith(9, {
+      url: 'https://example.com/again',
+    });
+    expect(sentTo('replayStatement')).toEqual([8]);
+  });
+
+  test('stop tells all of the windows', async () => {
+    const player = new ScriptPlayer('tab', true);
+    let pauses = 0;
+    const inPopup = new Promise<void>((resolve) => {
+      player.onPauseChange = (paused): void => {
+        if (paused) {
+          pauses += 1;
+          // Finds the popup, then waits before the click in it
+          if (pauses === 1) {
+            player.next();
+          } else {
+            resolve();
+          }
+        }
+      };
+    });
+    const {result} = run(player, [launch, findPopup, click2]);
+    await inPopup;
+
+    expect(player.ownsTab(7)).toBe(true);
+    expect(player.ownsTab(POPUP_ID)).toBe(true);
+    player.stop();
+    await result;
+
+    expect(sentTo('replayAbort').sort((a, b) => a - b)).toEqual([7, POPUP_ID]);
+  });
+
+  test('shows the step buttons in the window of the next statement', async () => {
+    const player = new ScriptPlayer('tab', true);
+    let pauses = 0;
+    player.onPauseChange = (paused): void => {
+      if (paused) {
+        pauses += 1;
+        setTimeout(() => player.next(), 20);
+      }
+    };
+    const {result} = run(player, [launch, findPopup, click2, click]);
+
+    expect(await result).toBe(true);
+    expect(pauses).toBe(3);
+    // Finding the popup is shown in the main window, as it is not known yet
+    expect(sentTo('replayPause')).toEqual([7, POPUP_ID, 7]);
+    expect(sentTo('replayFinished')).toEqual([7]);
+  });
+
+  test('shows how the script finished in the last window if the main one was closed', async () => {
+    mocks.tabs.get.mockImplementation((id) =>
+      id === 7 && messagesOfType('replayStatement').length > 0
+        ? Promise.reject(new Error('No tab'))
+        : Promise.resolve({status: 'complete'})
+    );
+    const player = new ScriptPlayer('tab');
+    const {result} = run(player, [launch, findPopup, click2]);
+
+    expect(await result).toBe(true);
+    expect(sentTo('replayFinished')).toEqual([POPUP_ID]);
   });
 });

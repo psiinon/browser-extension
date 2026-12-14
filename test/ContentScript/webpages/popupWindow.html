@@ -1,0 +1,23 @@
+<html>
+    <head>
+    </head>
+    <body>
+        <input type="text" id="popup-input" />
+        <button id="popup-submit" onclick="window.opener.document.getElementById('result').textContent += document.getElementById('popup-input').value + ';'">submit</button>
+        <button id="popup-close" onclick="window.close()">close</button>
+        <a id="popup-coop" href="popupWindow.html?coop">no opener</a>
+        <input type="text" id="popup-prefilled" value="x" />
+        <!-- The site replaces the real click with a synthetic one -->
+        <button id="popup-hijacked">hijacked</button>
+        <script>
+          document.addEventListener('click', function (e) {
+            if (e.detail > 0 && e.target.id === 'popup-hijacked') {
+              e.stopImmediatePropagation();
+              e.target.dispatchEvent(
+                new MouseEvent('click', {bubbles: true, cancelable: true})
+              );
+            }
+          }, {capture: true});
+        </script>
+    </body>
+</html>

@@ -36,6 +36,7 @@ import {
   INTERACTABLE_TAG_NAMES,
 } from './util';
 import {
+  DEFAULT_WINDOW_HANDLE,
   IS_FULL_EXTENSION,
   LOCAL_STORAGE,
   LOCAL_ZAP_CONFIGURED,
@@ -51,6 +52,7 @@ import {
   SESSION_STORAGE,
   URL_ZAP_ENABLE,
   URL_ZAP_RECORD,
+  ZAP_REGISTER_POPUP,
   ZAP_START_RECORDING,
   ZAP_STOP_RECORDING,
 } from '../utils/constants';
@@ -413,12 +415,35 @@ async function injectScript(): Promise<boolean> {
   withZapRecordingActive(() => {
     profileSync
       .get({initScript: false, loginUrl: '', startTime: 0})
-      .then((items) => {
+      .then(async (items) => {
+        const initScript = items.initScript === true;
+        // Detect popup windows using window.opener: if non-null, this page was
+        // opened via window.open() (e.g. OAuth login popup). This works in all
+        // modes (private, normal) and all browsers, unlike background-side
+        // detection. A page that starts the recording is the main window, even
+        // if it has an opener.
+        const isWindowPopup = !initScript && window.opener !== null;
+        const windowHandle: string = isWindowPopup
+          ? await Browser.runtime
+              .sendMessage({
+                type: ZAP_REGISTER_POPUP,
+                url: window.location.href,
+              })
+              .then((handle: unknown) =>
+                typeof handle === 'string' && handle !== ''
+                  ? handle
+                  : DEFAULT_WINDOW_HANDLE
+              )
+              .catch(() => DEFAULT_WINDOW_HANDLE)
+          : DEFAULT_WINDOW_HANDLE;
         console.log(
-          `ZAP injectScript items ${items.initScript} ${items.loginUrl}`
+          `ZAP injectScript items ${items.initScript} ${items.loginUrl} handle=${windowHandle} popup=${isWindowPopup}`
         );
+        if (isWindowPopup) {
+          recorder.setWindowHandle(windowHandle);
+        }
         recorder.recordUserInteractions(
-          items.initScript === true,
+          initScript,
           items.loginUrl as string,
           items.startTime as number
         );

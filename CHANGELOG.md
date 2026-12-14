@@ -4,6 +4,9 @@ All notable changes to the full browser extension will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
+### Added
+- Record interactions in popup windows, with their own window handle, and replay them in the Script Viewer.
+
 ### Changed
 - In Chrome, recordings in incognito windows are kept separate from the ones in normal windows, so each has its own recording and Script Viewer.
 

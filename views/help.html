@@ -42,6 +42,13 @@
     In Chrome normal and incognito windows each have their own recording and Script Viewer,
     so you can record or replay a script in an incognito window without affecting one in a normal window, and vice versa.
     <p>
+    Interactions in popup windows, such as the ones used by some login providers, are also recorded.
+    Each popup window gets its own window handle (windowHandle2, windowHandle3 and so on) and a Sleep statement
+    followed by a Find window statement are recorded when it opens, so that the popup can be found when the script is replayed.
+    The Find window statement matches the address of the popup without its query and fragment, which often change between logins.
+    When you go back to the main window, or to another popup window, a Find window statement is recorded to switch to it.
+    Closing a popup window records a Close window statement for it.
+    <p>
     The 'buttons' on some modern web apps can be complicated HTML components that are sometimes hard to click on using automation.
     If your forms can be submitted using the RETURN key then that is often a better option to use when recording.
 
@@ -127,7 +134,8 @@
     <b>&#9650; &#9660;</b> - move the statement up or down.<br>
     <b>&#9998;</b> - edit the statement. Double clicking on the row does the same.
     This is available for the statement types Launch, Click, Send keys, Clear, Submit, Scroll to,
-    Mouse over, Switch to frame, Close window and Comment.
+    Mouse over, Switch to frame, Close window, Find window, Sleep and Comment.
+    The window handle says which window the statement is run in, windowHandle1 being the main window.
     Unticking Enabled keeps the statement in the script but skips it when the script is run.<br>
     <b>&#10005;</b> - delete the statement, after asking for confirmation.
     <p>
@@ -139,11 +147,16 @@
     <h3>Running a Script</h3>
     Choose "in New Window" or "in New Tab" next to the Run button, then click Run.
     The first Launch statement opens the new window or tab and the other statements are run in it.
+    Statements with the window handle of a popup window are run in that popup window.
     Each row shows its result as the script runs, and the script stops at the first statement that fails.
     A box is shown on the page being replayed which shows the statement being run.
     You can drag it out of the way and it will not affect the script.
     <p>
-    Comments, Close window statements and disabled statements are not run.
+    Comments, disabled statements and Close window statements for the main window are not run.
+    Find window statements wait for a new window or tab whose URL matches, and fail if none is found within 30 seconds.
+    A Find window statement for a window that was already found switches back to it, and fails if it was closed.
+    Close window statements for a popup window close it, if it is still open.
+    Sleep statements wait for the given time.
     Click, Send keys and Clear statements wait for their element to be enabled, and fail if it stays disabled.
     Switching to a frame only works for frames from the same site as the page.
     If the statement has a frame name then the frame with that name or id is used, otherwise the frame index is used.

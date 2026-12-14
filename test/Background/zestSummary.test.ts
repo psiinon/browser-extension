@@ -83,3 +83,52 @@ test('summarizes a statement that finds a link by part of its text', () => {
     },
   ]);
 });
+
+test('summarizes popup window statements', () => {
+  const script = JSON.stringify({
+    statements: [
+      {index: 1, elementType: 'ZestActionSleep', milliseconds: 10000},
+      {
+        index: 2,
+        elementType: 'ZestClientWindowHandle',
+        windowHandle: 'windowHandle2',
+        url: 'https://example\\.com.*',
+        regex: true,
+      },
+      {
+        index: 3,
+        elementType: 'ZestClientWindowHandle',
+        windowHandle: 'windowHandle3',
+        url: 'https://example.com/login',
+        regex: false,
+      },
+      {
+        index: 4,
+        elementType: 'ZestClientElementClick',
+        type: 'id',
+        element: 'go',
+        windowHandle: 'windowHandle2',
+      },
+      {
+        index: 5,
+        elementType: 'ZestClientElementClick',
+        type: 'id',
+        element: 'go',
+        windowHandle: 'windowHandle1',
+      },
+      {
+        index: 6,
+        elementType: 'ZestClientWindowClose',
+        windowHandle: 'windowHandle2',
+      },
+    ],
+  });
+  expect(summarizeZestScript(script).map((s) => s.summary)).toEqual([
+    'Sleep 10000 ms',
+    'Find window windowHandle2 matching https://example\\.com.*',
+    'Find window windowHandle3 with URL https://example.com/login',
+    'Click element id: go in windowHandle2',
+    'Click element id: go',
+    'Close window windowHandle2',
+  ]);
+});

@@ -20,7 +20,7 @@
 import http from 'http';
 import fs, {readdirSync} from 'fs';
 import path from 'path';
-import {WebDriver, WebElement} from 'selenium-webdriver';
+import {By, WebDriver, WebElement} from 'selenium-webdriver';
 import {ZapServer} from './ZapServer';
 import {BaseDriver} from '../drivers/BaseDriver';
 
@@ -28,10 +28,11 @@ const TIMEOUT = 2000;
 
 function streamResponse(
   filePath: string,
-  response: http.ServerResponse<http.IncomingMessage>
+  response: http.ServerResponse<http.IncomingMessage>,
+  headers: http.OutgoingHttpHeaders = {}
 ): void {
   const fileStream = fs.createReadStream(filePath);
-  response.writeHead(200, {'Content-Type': 'text/html'});
+  response.writeHead(200, {'Content-Type': 'text/html', ...headers});
   fileStream.pipe(response);
 }
 
@@ -55,8 +56,14 @@ export function getStaticHttpServer(): http.Server {
         if (baseUrl.searchParams.has('delay')) {
           delay = Number(baseUrl.searchParams.get('delay')) || 1000;
         }
+        // Severs the page from the window that opened it
+        const headers: http.OutgoingHttpHeaders = baseUrl.searchParams.has(
+          'coop'
+        )
+          ? {'Cross-Origin-Opener-Policy': 'same-origin'}
+          : {};
         setTimeout((): void => {
-          streamResponse(filePath, response);
+          streamResponse(filePath, response, headers);
         }, delay);
       })
       .catch((err: NodeJS.ErrnoException | null) => {
@@ -172,12 +179,15 @@ export function reportZestStatementLaunch(url: string): object {
   return data;
 }
 
-export function reportZestStatementClose(index: number): object {
+export function reportZestStatementClose(
+  index: number,
+  windowHandle = 'windowHandle1'
+): object {
   const data = {
     action: {action: 'reportZestStatement'},
     body: {
       statementJson: {
-        windowHandle: 'windowHandle1',
+        windowHandle,
         index,
         sleepInSeconds: 0,
         enabled: true,
@@ -195,13 +205,14 @@ function reportZestStatement(
   element: string,
   value: string | undefined = undefined,
   statementType = 'id',
-  wait = 5000
+  wait = 5000,
+  windowHandle = 'windowHandle1'
 ): object {
   const data = {
     action: {action: 'reportZestStatement'},
     body: {
       statementJson: {
-        windowHandle: 'windowHandle1',
+        windowHandle,
         type: statementType,
         element,
         index,
@@ -223,7 +234,8 @@ export function reportZestStatementScrollTo(
   index: number,
   element: string,
   statementType = 'id',
-  wait = 5000
+  wait = 5000,
+  windowHandle = 'windowHandle1'
 ): object {
   return reportZestStatement(
     index,
@@ -231,7 +243,8 @@ export function reportZestStatementScrollTo(
     element,
     undefined,
     statementType,
-    wait
+    wait,
+    windowHandle
   );
 }
 
@@ -239,7 +252,8 @@ export function reportZestStatementClick(
   index: number,
   element: string,
   statementType = 'id',
-  wait = 5000
+  wait = 5000,
+  windowHandle = 'windowHandle1'
 ): object {
   return reportZestStatement(
     index,
@@ -247,20 +261,22 @@ export function reportZestStatementClick(
     element,
     undefined,
     statementType,
-    wait
+    wait,
+    windowHandle
   );
 }
 
 export function reportZestStatementClear(
   index: number,
   element: string,
-  statementType = 'id'
+  statementType = 'id',
+  windowHandle = 'windowHandle1'
 ): object {
   return {
     action: {action: 'reportZestStatement'},
     body: {
       statementJson: {
-        windowHandle: 'windowHandle1',
+        windowHandle,
         type: statementType,
         element,
         index,
@@ -276,7 +292,8 @@ export function reportZestStatementSubmit(
   index: number,
   element: string,
   statementType = 'id',
-  wait = 5000
+  wait = 5000,
+  windowHandle = 'windowHandle1'
 ): object {
   return reportZestStatement(
     index,
@@ -284,7 +301,8 @@ export function reportZestStatementSubmit(
     element,
     undefined,
     statementType,
-    wait
+    wait,
+    windowHandle
   );
 }
 
@@ -293,7 +311,8 @@ export function reportZestStatementSendKeys(
   element: string,
   value: string,
   statementType = 'id',
-  wait = 5000
+  wait = 5000,
+  windowHandle = 'windowHandle1'
 ): object {
   return reportZestStatement(
     index,
@@ -301,14 +320,16 @@ export function reportZestStatementSendKeys(
     element,
     value,
     statementType,
-    wait
+    wait,
+    windowHandle
   );
 }
 
 export function reportZestStatementSwitchToFrame(
   index: number,
   frameIndex: number,
-  frameName: string
+  frameName: string,
+  windowHandle = 'windowHandle1'
 ): object {
   const data = {
     action: {
@@ -316,7 +337,7 @@ export function reportZestStatementSwitchToFrame(
     },
     body: {
       statementJson: {
-        windowHandle: 'windowHandle1',
+        windowHandle,
         frameIndex,
         frameName,
         parent: false,
@@ -328,6 +349,89 @@ export function reportZestStatementSwitchToFrame(
     },
   };
   return data;
+}
+
+export function reportZestStatementSleep(
+  index: number,
+  milliseconds = 10000
+): object {
+  return {
+    action: {action: 'reportZestStatement'},
+    body: {
+      statementJson: {
+        milliseconds,
+        index,
+        enabled: true,
+        elementType: 'ZestActionSleep',
+      },
+      apikey: 'not set',
+    },
+  };
+}
+
+export function reportZestStatementWindowHandle(
+  index: number,
+  windowHandle: string,
+  url: string,
+  regex = true
+): object {
+  return {
+    action: {action: 'reportZestStatement'},
+    body: {
+      statementJson: {
+        windowHandle,
+        url,
+        regex,
+        index,
+        enabled: true,
+        elementType: 'ZestClientWindowHandle',
+      },
+      apikey: 'not set',
+    },
+  };
+}
+
+/**
+ * Waits for a window that is not one of the known ones, e.g. a popup opened
+ * by the page, and switches to it once it has loaded.
+ * @returns the handle of the new window.
+ */
+export async function switchToNewWindow(
+  wd: WebDriver,
+  knownHandles: string[]
+): Promise<string> {
+  let handle = '';
+  await wd.wait(async () => {
+    const found = (await wd.getAllWindowHandles()).find(
+      (h) => !knownHandles.includes(h)
+    );
+    handle = found ?? '';
+    return found !== undefined;
+  }, 10000);
+  await wd.switchTo().window(handle);
+  await wd.wait(
+    () => wd.executeScript('return document.readyState == "complete"'),
+    TIMEOUT
+  );
+  return handle;
+}
+
+/**
+ * Waits for a replay started from the script view to finish.
+ * @returns the classes of the statement rows, which show how each one ran.
+ */
+export async function replayFinished(
+  wd: WebDriver,
+  timeout = 90000
+): Promise<string[]> {
+  await wd.wait(async () => {
+    const message = await wd.findElement(By.id('script-message')).getText();
+    return (
+      message === 'Script completed successfully' || message === 'Script failed'
+    );
+  }, timeout);
+  const rows = await wd.findElements(By.css('#script-body tr'));
+  return Promise.all(rows.map((row) => row.getAttribute('class')));
 }
 
 export async function eventsProcessed(delay = TIMEOUT): Promise<void> {

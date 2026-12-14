@@ -1,0 +1,194 @@
+/**
+ * @jest-environment jsdom
+ */
+/*
+ * Zed Attack Proxy (ZAP) and its related source files.
+ *
+ * ZAP is an HTTP/HTTPS proxy for assessing web application security.
+ *
+ * Copyright 2026 The ZAP Development Team
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import {TextEncoder, TextDecoder} from 'util';
+
+jest.mock('webextension-polyfill');
+
+global.TextEncoder = TextEncoder;
+global.TextDecoder = TextDecoder as typeof global.TextDecoder;
+global.fetch = jest.fn().mockResolvedValue({ok: true});
+
+type Listener = (message: unknown, sender: unknown) => Promise<unknown>;
+
+interface Background {
+  message: Listener;
+  removed: (tabId: number) => Promise<void>;
+  stored: () => Record<string, unknown>;
+}
+
+const POPUP = 'https://example.com/popup?state=1';
+
+const savedState = {
+  counter: 2,
+  current: 'windowHandle2',
+  popups: [[42, 'windowHandle2']],
+  urls: [
+    ['windowHandle1', 'https://example.com/app'],
+    ['windowHandle2', POPUP],
+  ],
+};
+
+/**
+ * Starts the background as if it was restarted, with the given items stored.
+ */
+function start(saved: Record<string, unknown>): Background {
+  let background: Background | undefined;
+  jest.isolateModules(() => {
+    // eslint-disable-next-line global-require, @typescript-eslint/no-var-requires
+    const Browser = require('webextension-polyfill').default;
+    Browser.storage.local.set(saved);
+    (Browser.storage.sync.get as jest.Mock).mockResolvedValue({
+      zapurl: 'http://zap/',
+      zapkey: 'testkey',
+    });
+    // eslint-disable-next-line global-require
+    require('../../source/Background/index');
+    const set = Browser.storage.local.set as jest.Mock;
+    background = {
+      message: (Browser.runtime.onMessage.addListener as jest.Mock).mock
+        .calls[0][0],
+      removed: (Browser.tabs.onRemoved.addListener as jest.Mock).mock
+        .calls[0][0],
+      stored: () => set.mock.calls[set.mock.calls.length - 1][0],
+    };
+  });
+  return background as Background;
+}
+
+async function summary(background: Background): Promise<string[]> {
+  const {script} = (await background.message({type: 'getZestScript'}, {})) as {
+    script: string;
+  };
+  return JSON.parse(script).statements.map((s: Record<string, unknown>) =>
+    `${s.elementType} ${s.windowHandle ?? ''}`.trim()
+  );
+}
+
+const click = (windowHandle: string): string =>
+  JSON.stringify({elementType: 'ZestClientElementClick', windowHandle});
+
+describe('after a restart', () => {
+  let background: Background;
+
+  beforeEach(async () => {
+    background = start({
+      zestStatements: [],
+      zestCurIndex: 1,
+      zestWindowState: savedState,
+    });
+  });
+
+  test('a new popup gets the next window handle', async () => {
+    expect(
+      await background.message(
+        {type: 'zapRegisterPopup', url: 'https://example.com/other'},
+        {tab: {id: 43}}
+      )
+    ).toBe('windowHandle3');
+  });
+
+  test('a popup from before keeps its window handle', async () => {
+    expect(
+      await background.message(
+        {type: 'zapRegisterPopup', url: POPUP},
+        {tab: {id: 42}}
+      )
+    ).toBe('windowHandle2');
+    expect(await summary(background)).toEqual([]);
+  });
+
+  test('closing a popup from before is recorded', async () => {
+    await background.removed(42);
+
+    expect(await summary(background)).toEqual([
+      'ZestClientWindowClose windowHandle2',
+    ]);
+  });
+
+  test('still knows the window the replay is in', async () => {
+    await background.message(
+      {type: 'zestScript', data: click('windowHandle2')},
+      {tab: {id: 42, url: POPUP}}
+    );
+    await background.message(
+      {type: 'zestScript', data: click('windowHandle1')},
+      {tab: {id: 1}}
+    );
+
+    expect(await summary(background)).toEqual([
+      'ZestClientElementClick windowHandle2',
+      'ZestClientWindowHandle windowHandle1',
+      'ZestClientElementClick windowHandle1',
+    ]);
+    const {statements} = JSON.parse(
+      (
+        (await background.message({type: 'getZestScript'}, {})) as {
+          script: string;
+        }
+      ).script
+    );
+    // With the URL the main window had before the restart
+    expect(statements[1].url).toBe('\\Qhttps://example.com/app\\E.*');
+  });
+
+  test('stores the updated window state', async () => {
+    await background.message(
+      {type: 'zapRegisterPopup', url: 'https://example.com/other'},
+      {tab: {id: 43}}
+    );
+
+    expect(background.stored().zestWindowState).toEqual({
+      counter: 3,
+      current: 'windowHandle3',
+      popups: [
+        [42, 'windowHandle2'],
+        [43, 'windowHandle3'],
+      ],
+      urls: [
+        ...savedState.urls,
+        ['windowHandle3', 'https://example.com/other'],
+      ],
+    });
+  });
+});
+
+test('with no window state stored the defaults are used', async () => {
+  const background = start({zestStatements: [], zestCurIndex: 1});
+
+  expect(
+    await background.message(
+      {type: 'zapRegisterPopup', url: POPUP},
+      {tab: {id: 42}}
+    )
+  ).toBe('windowHandle2');
+  await background.message(
+    {type: 'zestScript', data: click('windowHandle1')},
+    {tab: {id: 1, url: 'https://example.com/'}}
+  );
+  expect(await summary(background)).toEqual([
+    'ZestActionSleep',
+    'ZestClientWindowHandle windowHandle2',
+    'ZestClientWindowHandle windowHandle1',
+    'ZestClientElementClick windowHandle1',
+  ]);
+});

@@ -19,6 +19,8 @@
  */
 import RawStatement from '../types/zestScript/RawStatement';
 import {
+  DEFAULT_WINDOW_HANDLE,
+  ZEST_ACTION_SLEEP,
   ZEST_CLIENT_ELEMENT_CLEAR,
   ZEST_CLIENT_ELEMENT_CLICK,
   ZEST_CLIENT_ELEMENT_MOUSE_OVER,
@@ -28,6 +30,7 @@ import {
   ZEST_CLIENT_LAUNCH,
   ZEST_CLIENT_SWITCH_TO_FRAME,
   ZEST_CLIENT_WINDOW_CLOSE,
+  ZEST_CLIENT_WINDOW_HANDLE,
   ZEST_COMMENT,
 } from './constants';
 import i18n from './i18n';
@@ -56,7 +59,7 @@ function describeFrame(statement: RawStatement): string {
     : i18n.t('summary.frameIndex', {index: str(statement.frameIndex)});
 }
 
-function summarizeStatement(statement: RawStatement): string {
+function summarizeAction(statement: RawStatement): string {
   const elementType = str(statement.elementType);
   const locator = describeElement(statement);
   switch (elementType) {
@@ -88,11 +91,38 @@ function summarizeStatement(statement: RawStatement): string {
       return i18n.t('summary.closeWindow', {
         handle: str(statement.windowHandle),
       });
+    case ZEST_CLIENT_WINDOW_HANDLE:
+      return i18n.t(
+        statement.regex === false
+          ? 'summary.windowHandleExact'
+          : 'summary.windowHandle',
+        {handle: str(statement.windowHandle), url: str(statement.url)}
+      );
+    case ZEST_ACTION_SLEEP:
+      return i18n.t('summary.sleep', {
+        milliseconds: str(statement.milliseconds),
+      });
     case ZEST_COMMENT:
       return i18n.t('summary.comment', {comment: str(statement.comment)});
     default:
       return elementType !== '' ? elementType : i18n.t('summary.unknown');
   }
+}
+
+// Statements whose summary already names the window they refer to
+const NAMES_WINDOW = [ZEST_CLIENT_WINDOW_CLOSE, ZEST_CLIENT_WINDOW_HANDLE];
+
+function summarizeStatement(statement: RawStatement): string {
+  const summary = summarizeAction(statement);
+  const handle = str(statement.windowHandle);
+  if (
+    handle === '' ||
+    handle === DEFAULT_WINDOW_HANDLE ||
+    NAMES_WINDOW.includes(str(statement.elementType))
+  ) {
+    return summary;
+  }
+  return i18n.t('summary.inWindow', {summary, handle});
 }
 
 /**
