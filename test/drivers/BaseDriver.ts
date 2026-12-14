@@ -54,6 +54,11 @@ abstract class BaseDriver {
     return `${baseUrl}popup.html`;
   }
 
+  public async getScriptViewURL(): Promise<string> {
+    const baseUrl = await this.getBaseExtensionUrl();
+    return `${baseUrl}script.html`;
+  }
+
   public async configureExtension(port: number): Promise<void> {
     const wd = await this.getWebDriver();
     await wd.switchTo().newWindow('tab');

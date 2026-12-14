@@ -19,15 +19,18 @@
  */
 import Browser from 'webextension-polyfill';
 import RawStatement from '../types/zestScript/RawStatement';
-import {sleep} from '../utils/util';
+import {sleep, toJsRegex} from '../utils/util';
 import {
+  DEFAULT_WINDOW_HANDLE,
   REPLAY_ABORT,
   REPLAY_FINISHED,
   REPLAY_PAUSE,
   REPLAY_PING,
   REPLAY_STATEMENT,
+  ZEST_ACTION_SLEEP,
   ZEST_CLIENT_LAUNCH,
   ZEST_CLIENT_WINDOW_CLOSE,
+  ZEST_CLIENT_WINDOW_HANDLE,
   ZEST_COMMENT,
 } from '../utils/constants';
 import i18n from '../utils/i18n';
@@ -51,6 +54,9 @@ const SEND_RETRY_MSEC = 250;
 const SETTLE_MSEC = 200;
 // How long to wait for a page to load before showing how the script finished
 const FINISH_WAIT_MSEC = 2000;
+// How long to wait for a window, e.g. a popup opened by the page
+const WINDOW_WAIT_MSEC = 30000;
+const WINDOW_POLL_MSEC = 250;
 
 function t(key: string, options?: Record<string, unknown>): string {
   return i18n.t(key, options) as string;
@@ -108,9 +114,33 @@ function waitForTabLoad(
   });
 }
 
+function handleOf(statement: RawStatement): string {
+  const handle = statement.windowHandle;
+  return typeof handle === 'string' && handle !== ''
+    ? handle
+    : DEFAULT_WINDOW_HANDLE;
+}
+
+function urlMatches(statement: RawStatement, url?: string): boolean {
+  if (url === undefined) {
+    return false;
+  }
+  const wanted = String(statement.url ?? '');
+  if (statement.regex === false) {
+    return url === wanted;
+  }
+  try {
+    return new RegExp(toJsRegex(wanted)).test(url);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Replays a Zest script in a new window or tab. The first launch statement
- * creates it and everything else runs against it. Window close and comment statements are ignored.
+ * creates it and everything else runs against it, or against the window
+ * (e.g. a popup) with the statement's window handle. Comment statements and
+ * closing the main window are ignored.
  */
 class ScriptPlayer {
   private mode: RunMode;
@@ -127,7 +157,14 @@ class ScriptPlayer {
   // Aborted when the script is stopped, to end any waits at once
   private aborter = new AbortController();
 
-  private tabId?: number;
+  // The tabs of the windows that the script uses, by window handle
+  private handles = new Map<string, number>();
+
+  // The tab that was last used, to show how the script finished if the main one was closed
+  private lastTabId?: number;
+
+  // The tabs open before the script started, which are not windows it opens
+  private existingTabs: number[] = [];
 
   constructor(mode: RunMode = 'window', stepThrough = false) {
     this.mode = mode;
@@ -138,17 +175,17 @@ class ScriptPlayer {
     this.stopped = true;
     this.aborter.abort();
     this.resumeNext?.();
-    if (this.tabId !== undefined) {
-      // Stops a statement that is waiting for its element or about to act
-      Browser.tabs
-        .sendMessage(this.tabId, {type: REPLAY_ABORT})
-        .catch(() => {});
-    }
+    // Stops a statement that is waiting for its element or about to act
+    this.handles.forEach((tabId) => {
+      Browser.tabs.sendMessage(tabId, {type: REPLAY_ABORT}).catch(() => {});
+    });
   }
 
-  /** Whether the tab is the one that this player is replaying the script in. */
+  /** Whether the tab is one that this player is replaying the script in. */
   ownsTab(tabId?: number): boolean {
-    return tabId !== undefined && tabId === this.tabId;
+    return (
+      tabId !== undefined && Array.from(this.handles.values()).includes(tabId)
+    );
   }
 
   /** Runs the next statement when stepping through the script. */
@@ -156,18 +193,35 @@ class ScriptPlayer {
     this.resumeNext?.();
   }
 
+  private get mainTabId(): number | undefined {
+    return this.handles.get(DEFAULT_WINDOW_HANDLE);
+  }
+
+  private tabFor(statement: RawStatement): number {
+    const handle = handleOf(statement);
+    const tabId = this.handles.get(handle);
+    if (tabId === undefined) {
+      if (this.handles.size === 0) {
+        throw new Error(t('script.error.noLaunch'));
+      }
+      throw new Error(t('script.error.noWindow', {handle}));
+    }
+    return tabId;
+  }
+
   // Best effort - the controls are also available in the script tab
   private async showStepControls(
+    tabId: number,
     display: ReplayPauseDisplay,
     signal: AbortSignal
   ): Promise<void> {
     try {
-      await waitForTabLoad(this.tabId as number, signal);
+      await waitForTabLoad(tabId, signal);
       if (!this.resumeNext) {
         // Next or Stop was used while the page was loading
         return;
       }
-      await Browser.tabs.sendMessage(this.tabId as number, {
+      await Browser.tabs.sendMessage(tabId, {
         type: REPLAY_PAUSE,
         data: display,
       });
@@ -177,6 +231,7 @@ class ScriptPlayer {
   }
 
   private async waitForNext(
+    statement: RawStatement,
     statementText: string,
     display: ReplayPauseDisplay
   ): Promise<void> {
@@ -186,7 +241,11 @@ class ScriptPlayer {
     this.onPauseChange?.(true, statementText);
     // Ends the wait for the page to show the buttons, once they are not needed
     const paused = new AbortController();
-    this.showStepControls(display, paused.signal);
+    // In the window of the next statement, if it is already open
+    const tabId = this.handles.get(handleOf(statement)) ?? this.lastTabId;
+    if (tabId !== undefined) {
+      this.showStepControls(tabId, display, paused.signal);
+    }
     await resumed;
     paused.abort();
     this.resumeNext = undefined;
@@ -198,13 +257,13 @@ class ScriptPlayer {
    * Waits until the content script in the page answers. This is done with a
    * message that has no effect, so that it is safe to repeat.
    */
-  private async waitForPage(): Promise<void> {
+  private async waitForPage(tabId: number): Promise<void> {
     let lastError: unknown;
     for (let i = 0; i < SEND_RETRIES; i += 1) {
       this.checkNotStopped();
       try {
         // eslint-disable-next-line no-await-in-loop
-        await Browser.tabs.sendMessage(this.tabId as number, {
+        await Browser.tabs.sendMessage(tabId, {
           type: REPLAY_PING,
         });
         return;
@@ -218,9 +277,9 @@ class ScriptPlayer {
     throw new Error(t('script.error.talkFailed', {error: lastError}));
   }
 
-  private async tabExists(): Promise<boolean> {
+  private static async tabExists(tabId: number): Promise<boolean> {
     try {
-      await Browser.tabs.get(this.tabId as number);
+      await Browser.tabs.get(tabId);
       return true;
     } catch {
       return false;
@@ -228,23 +287,28 @@ class ScriptPlayer {
   }
 
   private async sendToTab(
+    tabId: number,
     statement: RawStatement,
     display: ReplayDisplay
   ): Promise<ReplayResult> {
-    await this.waitForPage();
+    await this.waitForPage(tabId);
     this.checkNotStopped();
     // The statement is only ever sent once, as it may have had an effect, even
     // if there was no answer
     try {
-      return (await Browser.tabs.sendMessage(this.tabId as number, {
+      return (await Browser.tabs.sendMessage(tabId, {
         type: REPLAY_STATEMENT,
         data: statement,
         display,
       })) as ReplayResult;
     } catch (e) {
-      if (await this.tabExists()) {
+      if (await ScriptPlayer.tabExists(tabId)) {
         // The page was replaced, e.g. by a click that loads another page, which
         // closes the channel the answer would have used
+        return {ok: true};
+      }
+      if (handleOf(statement) !== DEFAULT_WINDOW_HANDLE) {
+        // A popup that closed itself, e.g. once a login finished
         return {ok: true};
       }
       throw new Error(t('script.error.talkFailed', {error: e}));
@@ -257,39 +321,153 @@ class ScriptPlayer {
     }
   }
 
+  private async launch(statement: RawStatement): Promise<number> {
+    const url = String(statement.url);
+    if (!isReplayableUrl(url)) {
+      throw new Error(t('script.error.badUrl', {url}));
+    }
+    const handle = handleOf(statement);
+    let tabId = this.handles.get(handle);
+    if (tabId !== undefined) {
+      await Browser.tabs.update(tabId, {url});
+      return tabId;
+    }
+    if (this.handles.size === 0) {
+      this.existingTabs = await ScriptPlayer.listTabs();
+    }
+    if (this.handles.size === 0 && this.mode === 'window') {
+      const win = await Browser.windows.create({url, focused: true});
+      tabId = win.tabs?.[0]?.id;
+    } else {
+      const tab = await Browser.tabs.create({url, active: true});
+      tabId = tab.id;
+    }
+    if (tabId === undefined) {
+      throw new Error(t('script.error.openFailed'));
+    }
+    this.handles.set(handle, tabId);
+    return tabId;
+  }
+
+  private static async listTabs(): Promise<number[]> {
+    try {
+      const tabs = await Browser.tabs.query({});
+      return tabs.flatMap((tab) => (tab.id === undefined ? [] : [tab.id]));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Finds the window that the page opened, e.g. a popup, by its URL. The
+   * windows already in use are not considered, as a popup often has the same
+   * origin as the page that opened it, nor the ones open before the script
+   * started, e.g. the popup that was recorded.
+   */
+  private async findWindow(statement: RawStatement): Promise<number> {
+    const handle = handleOf(statement);
+    const used = Array.from(this.handles.values());
+    const deadline = Date.now() + WINDOW_WAIT_MSEC;
+    for (;;) {
+      this.checkNotStopped();
+      // eslint-disable-next-line no-await-in-loop
+      const tabs = await Browser.tabs.query({});
+      const matches = tabs.filter(
+        (tab) =>
+          tab.id !== undefined &&
+          !used.includes(tab.id) &&
+          !this.existingTabs.includes(tab.id) &&
+          urlMatches(statement, tab.url)
+      );
+      const match =
+        matches.find(
+          (tab) =>
+            tab.openerTabId !== undefined && used.includes(tab.openerTabId)
+        ) ?? matches[0];
+      if (match?.id !== undefined) {
+        this.handles.set(handle, match.id);
+        return match.id;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(t('script.error.noWindow', {handle}));
+      }
+      // eslint-disable-next-line no-await-in-loop
+      await sleep(WINDOW_POLL_MSEC, this.aborter.signal);
+    }
+  }
+
+  private async closeWindow(statement: RawStatement): Promise<void> {
+    const handle = handleOf(statement);
+    const tabId = this.handles.get(handle);
+    if (tabId === undefined) {
+      throw new Error(t('script.error.noWindow', {handle}));
+    }
+    this.handles.delete(handle);
+    try {
+      await Browser.tabs.remove(tabId);
+    } catch {
+      // Already closed, e.g. by the page itself
+    }
+  }
+
+  /** Statements that are not run, which includes closing the main window. */
+  private static isSkipped(statement: RawStatement): boolean {
+    return (
+      statement.enabled === false ||
+      statement.elementType === ZEST_COMMENT ||
+      (statement.elementType === ZEST_CLIENT_WINDOW_CLOSE &&
+        handleOf(statement) === DEFAULT_WINDOW_HANDLE)
+    );
+  }
+
   private async runStatement(
     statement: RawStatement,
     display: ReplayDisplay
   ): Promise<void> {
     this.checkNotStopped();
-    if (statement.elementType === ZEST_CLIENT_LAUNCH) {
-      const url = String(statement.url);
-      if (!isReplayableUrl(url)) {
-        throw new Error(t('script.error.badUrl', {url}));
+    switch (statement.elementType) {
+      case ZEST_CLIENT_LAUNCH: {
+        const tabId = await this.launch(statement);
+        this.lastTabId = tabId;
+        await waitForTabLoad(tabId, this.aborter.signal);
+        this.checkNotStopped();
+        return;
       }
-      if (this.tabId === undefined) {
-        if (this.mode === 'window') {
-          const win = await Browser.windows.create({url, focused: true});
-          this.tabId = win.tabs?.[0]?.id;
-        } else {
-          const tab = await Browser.tabs.create({url, active: true});
-          this.tabId = tab.id;
+      case ZEST_ACTION_SLEEP:
+        await sleep(Number(statement.milliseconds) || 0, this.aborter.signal);
+        this.checkNotStopped();
+        return;
+      case ZEST_CLIENT_WINDOW_HANDLE: {
+        if (this.handles.size === 0) {
+          throw new Error(t('script.error.noLaunch'));
         }
-        if (this.tabId === undefined) {
-          throw new Error(t('script.error.openFailed'));
+        const mapped = this.handles.get(handleOf(statement));
+        if (mapped !== undefined) {
+          // Switching back to a window found before
+          if (!(await ScriptPlayer.tabExists(mapped))) {
+            throw new Error(
+              t('script.error.noWindow', {handle: handleOf(statement)})
+            );
+          }
+          this.lastTabId = mapped;
+          return;
         }
-      } else {
-        await Browser.tabs.update(this.tabId, {url});
+        const tabId = await this.findWindow(statement);
+        this.lastTabId = tabId;
+        await waitForTabLoad(tabId, this.aborter.signal);
+        this.checkNotStopped();
+        return;
       }
-      await waitForTabLoad(this.tabId as number, this.aborter.signal);
-      this.checkNotStopped();
-      return;
+      case ZEST_CLIENT_WINDOW_CLOSE:
+        await this.closeWindow(statement);
+        return;
+      default:
+        break;
     }
-    if (this.tabId === undefined) {
-      throw new Error(t('script.error.noLaunch'));
-    }
-    await waitForTabLoad(this.tabId, this.aborter.signal);
-    const result = await this.sendToTab(statement, display);
+    const tabId = this.tabFor(statement);
+    this.lastTabId = tabId;
+    await waitForTabLoad(tabId, this.aborter.signal);
+    const result = await this.sendToTab(tabId, statement, display);
     // A statement that finished after the script was stopped is not a success
     this.checkNotStopped();
     if (!result.ok) {
@@ -303,6 +481,13 @@ class ScriptPlayer {
 
   // Best effort - the overlay is purely informational
   private async notifyFinished(ok: boolean, message: string): Promise<void> {
+    let tabId = this.mainTabId;
+    if (tabId === undefined || !(await ScriptPlayer.tabExists(tabId))) {
+      tabId = this.lastTabId;
+    }
+    if (tabId === undefined) {
+      return;
+    }
     const display: ReplayFinishDisplay = {
       ok,
       message,
@@ -312,13 +497,13 @@ class ScriptPlayer {
     try {
       if (!this.stopped) {
         // Only for a short time, as nothing depends on this being shown
-        await waitForTabLoad(this.tabId as number, undefined, FINISH_WAIT_MSEC);
+        await waitForTabLoad(tabId, undefined, FINISH_WAIT_MSEC);
       }
     } catch {
       // Try to show it anyway
     }
     try {
-      await Browser.tabs.sendMessage(this.tabId as number, {
+      await Browser.tabs.sendMessage(tabId, {
         type: REPLAY_FINISHED,
         data: display,
       });
@@ -338,15 +523,13 @@ class ScriptPlayer {
   ): Promise<boolean> {
     this.stopped = false;
     this.aborter = new AbortController();
-    this.tabId = undefined;
+    this.handles = new Map();
+    this.lastTabId = undefined;
+    this.existingTabs = [];
     let first = true;
     for (let i = 0; i < statements.length; i += 1) {
       const statement = statements[i];
-      if (
-        statement.enabled === false ||
-        statement.elementType === ZEST_CLIENT_WINDOW_CLOSE ||
-        statement.elementType === ZEST_COMMENT
-      ) {
+      if (ScriptPlayer.isSkipped(statement)) {
         onState(i, 'skipped');
       } else {
         onState(i, 'running');
@@ -360,7 +543,7 @@ class ScriptPlayer {
           };
           if (!first && this.stepThrough) {
             // eslint-disable-next-line no-await-in-loop
-            await this.waitForNext(text, {
+            await this.waitForNext(statement, text, {
               title: display.title,
               heading: t('script.stepPaused', counts),
               text: t('script.nextStatement', {statement: text}),
@@ -379,17 +562,13 @@ class ScriptPlayer {
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
           onState(i, 'failed', message);
-          if (this.tabId !== undefined) {
-            // eslint-disable-next-line no-await-in-loop
-            await this.notifyFinished(false, message);
-          }
+          // eslint-disable-next-line no-await-in-loop
+          await this.notifyFinished(false, message);
           return false;
         }
       }
     }
-    if (this.tabId !== undefined) {
-      await this.notifyFinished(true, t('script.completed'));
-    }
+    await this.notifyFinished(true, t('script.completed'));
     return true;
   }
 }

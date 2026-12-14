@@ -172,6 +172,50 @@ test('waits for an element that appears later', async () => {
   expect(result.ok).toBe(true);
 });
 
+test('reports statements that are not run in the page, even without a locator', async () => {
+  expect(
+    await replayer.execute({
+      milliseconds: 10000,
+      index: 3,
+      enabled: true,
+      elementType: 'ZestActionSleep',
+    })
+  ).toEqual({
+    ok: false,
+    errorKey: 'script.error.badStatement',
+    errorParams: {type: 'ZestActionSleep'},
+  });
+  expect(
+    await replayer.execute({
+      windowHandle: 'windowHandle2',
+      url: '.*',
+      regex: true,
+      index: 4,
+      enabled: true,
+      elementType: 'ZestClientWindowHandle',
+    })
+  ).toEqual({
+    ok: false,
+    errorKey: 'script.error.badStatement',
+    errorParams: {type: 'ZestClientWindowHandle'},
+  });
+});
+
+test('ignores the window handle of a statement', async () => {
+  document.body.innerHTML = '<button id="target"></button>';
+  let clicked = false;
+  document.getElementById('target')?.addEventListener('click', () => {
+    clicked = true;
+  });
+
+  expect(
+    await replayer.execute(
+      stmt('ZestClientElementClick', {windowHandle: 'windowHandle2'})
+    )
+  ).toEqual({ok: true});
+  expect(clicked).toBe(true);
+});
+
 test('reports unsupported locators and statements', async () => {
   document.body.innerHTML = '<div id="target"></div>';
   expect(

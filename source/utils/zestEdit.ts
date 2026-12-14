@@ -20,6 +20,7 @@
 import RawStatement from '../types/zestScript/RawStatement';
 import {
   DEFAULT_WINDOW_HANDLE,
+  ZEST_ACTION_SLEEP,
   ZEST_CLIENT_ELEMENT_CLEAR,
   ZEST_CLIENT_ELEMENT_CLICK,
   ZEST_CLIENT_ELEMENT_MOUSE_OVER,
@@ -29,6 +30,7 @@ import {
   ZEST_CLIENT_LAUNCH,
   ZEST_CLIENT_SWITCH_TO_FRAME,
   ZEST_CLIENT_WINDOW_CLOSE,
+  ZEST_CLIENT_WINDOW_HANDLE,
   ZEST_COMMENT,
 } from './constants';
 import i18n from './i18n';
@@ -86,6 +88,13 @@ const ELEMENT_DEFAULTS = {
   element: '',
 };
 
+const WINDOW_HANDLE_FIELD: FieldDef = {
+  key: 'windowHandle',
+  labelKey: 'edit.field.windowHandle',
+  kind: 'text',
+  required: true,
+};
+
 const ENABLED_FIELD: FieldDef = {
   key: 'enabled',
   labelKey: 'edit.field.enabled',
@@ -104,6 +113,7 @@ const STATEMENT_TYPES: StatementTypeDef[] = [
         required: true,
       },
       {key: 'url', labelKey: 'edit.field.url', kind: 'text', required: true},
+      WINDOW_HANDLE_FIELD,
     ],
     defaults: {
       windowHandle: DEFAULT_WINDOW_HANDLE,
@@ -116,7 +126,7 @@ const STATEMENT_TYPES: StatementTypeDef[] = [
   {
     elementType: ZEST_CLIENT_ELEMENT_CLICK,
     labelKey: 'edit.type.click',
-    fields: [...LOCATOR_FIELDS, WAIT_FIELD],
+    fields: [...LOCATOR_FIELDS, WAIT_FIELD, WINDOW_HANDLE_FIELD],
     defaults: {...ELEMENT_DEFAULTS, waitForMsec: 0},
   },
   {
@@ -126,31 +136,32 @@ const STATEMENT_TYPES: StatementTypeDef[] = [
       ...LOCATOR_FIELDS,
       {key: 'value', labelKey: 'edit.field.keys', kind: 'multiline'},
       WAIT_FIELD,
+      WINDOW_HANDLE_FIELD,
     ],
     defaults: {...ELEMENT_DEFAULTS, value: '', waitForMsec: 0},
   },
   {
     elementType: ZEST_CLIENT_ELEMENT_CLEAR,
     labelKey: 'edit.type.clear',
-    fields: LOCATOR_FIELDS,
+    fields: [...LOCATOR_FIELDS, WINDOW_HANDLE_FIELD],
     defaults: {...ELEMENT_DEFAULTS},
   },
   {
     elementType: ZEST_CLIENT_ELEMENT_SUBMIT,
     labelKey: 'edit.type.submit',
-    fields: [...LOCATOR_FIELDS, WAIT_FIELD],
+    fields: [...LOCATOR_FIELDS, WAIT_FIELD, WINDOW_HANDLE_FIELD],
     defaults: {...ELEMENT_DEFAULTS, waitForMsec: 0},
   },
   {
     elementType: ZEST_CLIENT_ELEMENT_SCROLL_TO,
     labelKey: 'edit.type.scrollTo',
-    fields: [...LOCATOR_FIELDS, WAIT_FIELD],
+    fields: [...LOCATOR_FIELDS, WAIT_FIELD, WINDOW_HANDLE_FIELD],
     defaults: {...ELEMENT_DEFAULTS, waitForMsec: 0},
   },
   {
     elementType: ZEST_CLIENT_ELEMENT_MOUSE_OVER,
     labelKey: 'edit.type.mouseOver',
-    fields: [...LOCATOR_FIELDS, WAIT_FIELD],
+    fields: [...LOCATOR_FIELDS, WAIT_FIELD, WINDOW_HANDLE_FIELD],
     defaults: {...ELEMENT_DEFAULTS, waitForMsec: 0},
   },
   {
@@ -159,6 +170,7 @@ const STATEMENT_TYPES: StatementTypeDef[] = [
     fields: [
       {key: 'frameIndex', labelKey: 'edit.field.frameIndex', kind: 'number'},
       {key: 'frameName', labelKey: 'edit.field.frameName', kind: 'text'},
+      WINDOW_HANDLE_FIELD,
     ],
     defaults: {
       windowHandle: DEFAULT_WINDOW_HANDLE,
@@ -171,9 +183,32 @@ const STATEMENT_TYPES: StatementTypeDef[] = [
     elementType: ZEST_CLIENT_WINDOW_CLOSE,
     labelKey: 'edit.type.closeWindow',
     fields: [
+      WINDOW_HANDLE_FIELD,
       {key: 'sleepInSeconds', labelKey: 'edit.field.sleep', kind: 'number'},
     ],
     defaults: {windowHandle: DEFAULT_WINDOW_HANDLE, sleepInSeconds: 0},
+  },
+  {
+    elementType: ZEST_CLIENT_WINDOW_HANDLE,
+    labelKey: 'edit.type.windowHandle',
+    fields: [
+      WINDOW_HANDLE_FIELD,
+      {key: 'url', labelKey: 'edit.field.url', kind: 'text', required: true},
+      {key: 'regex', labelKey: 'edit.field.regex', kind: 'boolean'},
+    ],
+    defaults: {windowHandle: 'windowHandle2', url: '', regex: true},
+  },
+  {
+    elementType: ZEST_ACTION_SLEEP,
+    labelKey: 'edit.type.sleep',
+    fields: [
+      {
+        key: 'milliseconds',
+        labelKey: 'edit.field.milliseconds',
+        kind: 'number',
+      },
+    ],
+    defaults: {milliseconds: 1000},
   },
   {
     elementType: ZEST_COMMENT,
@@ -224,6 +259,10 @@ function toFieldValues(
       values[f.key] = f.key === 'enabled' ? v !== false : v === true;
     } else {
       values[f.key] = v === undefined || v === null ? '' : String(v);
+      if (f === WINDOW_HANDLE_FIELD && values[f.key] === '') {
+        // Statements from older scripts are in the main window
+        values[f.key] = DEFAULT_WINDOW_HANDLE;
+      }
     }
   });
   return values;
@@ -231,7 +270,7 @@ function toFieldValues(
 
 /**
  * Applies edited form values to a statement. Fields that are not shown in
- * the form (e.g. windowHandle) are preserved.
+ * the form (e.g. capabilities) are preserved.
  * @returns the new statement, or the validation errors.
  */
 function applyFieldValues(
