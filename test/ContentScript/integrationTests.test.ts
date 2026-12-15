@@ -2256,13 +2256,27 @@ function integrationTests(
       );
     }
 
-    async function openPopup(buttonId: string): Promise<string> {
+    // The page can be loaded before the recording started in it
+    async function recordingStarted(): Promise<void> {
+      const wd = await driver.getWebDriver();
+      await pageLoaded(wd);
+      await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')), 10000);
+    }
+
+    async function openPopup(
+      buttonId: string,
+      recording = true
+    ): Promise<string> {
       const wd = await driver.getWebDriver();
       const known = await wd.getAllWindowHandles();
       await wd.findElement(By.id(buttonId)).click();
       const handle = await switchToNewWindow(wd, known);
-      // Gives the popup time to be registered
-      await eventsProcessed(500);
+      if (recording) {
+        // Only starts once the popup has been registered
+        await recordingStarted();
+      } else {
+        await eventsProcessed(500);
+      }
       return handle;
     }
 
@@ -2276,7 +2290,7 @@ function integrationTests(
       await driver.toggleRecording();
       const wd = await driver.getWebDriver();
       await wd.get(openerUrl);
-      await pageLoaded(wd);
+      await recordingStarted();
       return wd.getWindowHandle();
     }
 
@@ -2304,7 +2318,7 @@ function integrationTests(
       await wd.get(openerUrl);
       await pageLoaded(wd);
       const mainHandle = await wd.getWindowHandle();
-      const popupHandle = await openPopup('open-popup');
+      const popupHandle = await openPopup('open-popup', false);
       const popupUrl = await wd.getCurrentUrl();
       // A popup window can't have tabs
       await wd.switchTo().window(mainHandle);
@@ -2312,7 +2326,7 @@ function integrationTests(
       await wd.switchTo().window(popupHandle);
       // When
       await wd.navigate().refresh();
-      await pageLoaded(wd);
+      await recordingStarted();
       await submitInPopup('a');
       await eventsProcessed();
       // Then
@@ -2330,7 +2344,7 @@ function integrationTests(
       await wd.get(openerUrl);
       await pageLoaded(wd);
       const mainHandle = await wd.getWindowHandle();
-      const popupHandle = await openPopup('open-popup');
+      const popupHandle = await openPopup('open-popup', false);
       // A popup window can't have tabs
       await wd.switchTo().window(mainHandle);
       await driver.toggleRecording();
@@ -2339,8 +2353,7 @@ function integrationTests(
       // When
       await wd.get(redirectUrl);
       await wd.wait(until.urlContains('popupWindow.html'), 10000);
-      await pageLoaded(wd);
-      await eventsProcessed(500);
+      await recordingStarted();
       await submitInPopup('a');
       await eventsProcessed();
       // Then
