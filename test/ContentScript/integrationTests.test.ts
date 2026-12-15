@@ -50,6 +50,10 @@ import {
   focus,
   downloadScriptName,
   readDownloadedScript,
+  inAnyOrder,
+  expectEventually,
+  waitForStoredScriptName,
+  recordingStarted,
 } from './utils';
 import {DEFAULT_STATEMENT_DELAY} from '../../source/types/zestScript/ZestScript';
 
@@ -86,7 +90,8 @@ function integrationTests(
     httpServer.listen(_HTTPPORT, () => {});
     server = new ZapServer(actualData, _JSONPORT);
     await driver.configureExtension(_JSONPORT);
-  });
+    // The first start of the browser (and its driver) can be slow in CI
+  }, 120000);
 
   afterEach(async () => {
     await Promise.allSettled([
@@ -103,48 +108,49 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     // When
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/integrationTest.html`);
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual(
-      // Firefox and Chrome get some events in different order.
-      expect.arrayContaining([
-        reportEvent(
-          'pageLoad',
-          'http://localhost:1801/webpages/integrationTest.html'
-        ),
-        reportObject(
-          'nodeAdded',
-          'A',
-          '',
-          'A',
-          'http://localhost:1801/webpages/integrationTest.html',
-          'http://localhost:1801/webpages/integrationTest.html#test',
-          'Link',
-          {
-            elementLocator: {type: 'cssSelector', element: 'body > a'},
-            interactable: {visible: true, enabled: true, pointer: true},
-          }
-        ),
-        reportObject(
-          'localStorage',
-          '',
-          'localzapurl',
-          '',
-          'http://localhost:1801/webpages/integrationTest.html',
-          undefined,
-          'http://localhost:8080/'
-        ),
-        reportObject(
-          'localStorage',
-          '',
-          'localzapenable',
-          '',
-          'http://localhost:1801/webpages/integrationTest.html',
-          undefined,
-          'true'
-        ),
-      ])
-    );
+    await expectEventually(() => {
+      expect(actualData).toEqual(
+        // Firefox and Chrome get some events in different order.
+        expect.arrayContaining([
+          reportEvent(
+            'pageLoad',
+            'http://localhost:1801/webpages/integrationTest.html'
+          ),
+          reportObject(
+            'nodeAdded',
+            'A',
+            '',
+            'A',
+            'http://localhost:1801/webpages/integrationTest.html',
+            'http://localhost:1801/webpages/integrationTest.html#test',
+            'Link',
+            {
+              elementLocator: {type: 'cssSelector', element: 'body > a'},
+              interactable: {visible: true, enabled: true, pointer: true},
+            }
+          ),
+          reportObject(
+            'localStorage',
+            '',
+            'localzapurl',
+            '',
+            'http://localhost:1801/webpages/integrationTest.html',
+            undefined,
+            'http://localhost:8080/'
+          ),
+          reportObject(
+            'localStorage',
+            '',
+            'localzapenable',
+            '',
+            'http://localhost:1801/webpages/integrationTest.html',
+            undefined,
+            'true'
+          ),
+        ])
+      );
+    });
   });
 
   describe('Should Report elementLocator', () => {
@@ -155,40 +161,41 @@ function integrationTests(
       const pageUrl = `http://localhost:${_HTTPPORT}/webpages/locators/form.html`;
       // When
       await wd.get(pageUrl);
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual(
-        expect.arrayContaining([
-          reportObject(
-            'nodeAdded',
-            'FORM',
-            '',
-            'FORM',
-            pageUrl,
-            undefined,
-            '',
-            {
-              formId: 0,
-              elementLocator: {type: 'xpath', element: "//form[@name='A']"},
-              interactable: {visible: true, enabled: true, pointer: false},
-            }
-          ),
-          reportObject(
-            'nodeAdded',
-            'FORM',
-            '',
-            'FORM',
-            pageUrl,
-            undefined,
-            '',
-            {
-              formId: 1,
-              elementLocator: {type: 'xpath', element: '//form[2]'},
-              interactable: {visible: true, enabled: true, pointer: false},
-            }
-          ),
-        ])
-      );
+      await expectEventually(() => {
+        expect(actualData).toEqual(
+          expect.arrayContaining([
+            reportObject(
+              'nodeAdded',
+              'FORM',
+              '',
+              'FORM',
+              pageUrl,
+              undefined,
+              '',
+              {
+                formId: 0,
+                elementLocator: {type: 'xpath', element: "//form[@name='A']"},
+                interactable: {visible: true, enabled: true, pointer: false},
+              }
+            ),
+            reportObject(
+              'nodeAdded',
+              'FORM',
+              '',
+              'FORM',
+              pageUrl,
+              undefined,
+              '',
+              {
+                formId: 1,
+                elementLocator: {type: 'xpath', element: '//form[2]'},
+                interactable: {visible: true, enabled: true, pointer: false},
+              }
+            ),
+          ])
+        );
+      });
     });
 
     test('for input in order by label > default', async () => {
@@ -198,29 +205,30 @@ function integrationTests(
       const pageUrl = `http://localhost:${_HTTPPORT}/webpages/locators/input.html`;
       // When
       await wd.get(pageUrl);
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual(
-        expect.arrayContaining([
-          reportObject(
-            'nodeAdded',
-            'INPUT',
-            'id',
-            'INPUT',
-            pageUrl,
-            undefined,
-            '1',
-            {
-              elementLocator: {
-                type: 'xpath',
-                element: "//input[@id=//label[text()='Label']/@for]",
-              },
-              interactable: {visible: true, enabled: true, pointer: false},
-              tagType: 'text',
-            }
-          ),
-        ])
-      );
+      await expectEventually(() => {
+        expect(actualData).toEqual(
+          expect.arrayContaining([
+            reportObject(
+              'nodeAdded',
+              'INPUT',
+              'id',
+              'INPUT',
+              pageUrl,
+              undefined,
+              '1',
+              {
+                elementLocator: {
+                  type: 'xpath',
+                  element: "//input[@id=//label[text()='Label']/@for]",
+                },
+                interactable: {visible: true, enabled: true, pointer: false},
+                tagType: 'text',
+              }
+            ),
+          ])
+        );
+      });
     });
 
     test('for a in order by default > xpath text > default xpath', async () => {
@@ -230,25 +238,29 @@ function integrationTests(
       const pageUrl = `http://localhost:${_HTTPPORT}/webpages/locators/a.html`;
       // When
       await wd.get(pageUrl);
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual(
-        expect.arrayContaining([
-          reportObject(
-            'nodeAdded',
-            'A',
-            '',
-            'A',
-            pageUrl,
-            `${pageUrl}#1`,
-            'By text',
-            {
-              elementLocator: {type: 'xpath', element: "//a[text()='By text']"},
-              interactable: {visible: true, enabled: true, pointer: true},
-            }
-          ),
-        ])
-      );
+      await expectEventually(() => {
+        expect(actualData).toEqual(
+          expect.arrayContaining([
+            reportObject(
+              'nodeAdded',
+              'A',
+              '',
+              'A',
+              pageUrl,
+              `${pageUrl}#1`,
+              'By text',
+              {
+                elementLocator: {
+                  type: 'xpath',
+                  element: "//a[text()='By text']",
+                },
+                interactable: {visible: true, enabled: true, pointer: true},
+              }
+            ),
+          ])
+        );
+      });
     });
 
     test('by default in order by id > className > cssSelector > xpath', async () => {
@@ -258,70 +270,71 @@ function integrationTests(
       const pageUrl = `http://localhost:${_HTTPPORT}/webpages/locators/default.html`;
       // When
       await wd.get(pageUrl);
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual(
-        expect.arrayContaining([
-          reportObject(
-            'nodeAdded',
-            'DIV',
-            'by-id',
-            'DIV',
-            pageUrl,
-            undefined,
-            'By ID',
-            {
-              elementLocator: {type: 'id', element: 'by-id'},
-              interactable: {visible: true, enabled: true, pointer: true},
-            }
-          ),
-          reportObject(
-            'nodeAdded',
-            'DIV',
-            '',
-            'DIV',
-            pageUrl,
-            undefined,
-            'By class',
-            {
-              elementLocator: {type: 'className', element: 'unique-class'},
-              interactable: {visible: true, enabled: true, pointer: true},
-            }
-          ),
-          reportObject(
-            'nodeAdded',
-            'DIV',
-            '',
-            'DIV',
-            pageUrl,
-            undefined,
-            'By css',
-            {
-              elementLocator: {
-                type: 'cssSelector',
-                element: 'body > div > div',
-              },
-              interactable: {visible: true, enabled: true, pointer: true},
-            }
-          ),
-          reportObject(
-            'nodeAdded',
-            'DIV',
-            '',
-            'DIV',
-            pageUrl,
-            undefined,
-            'By xpath',
-            {
-              elementLocator: {
-                type: 'xpath',
-                element: '/html/body/div[4]',
-              },
-              interactable: {visible: true, enabled: true, pointer: true},
-            }
-          ),
-        ])
-      );
+      await expectEventually(() => {
+        expect(actualData).toEqual(
+          expect.arrayContaining([
+            reportObject(
+              'nodeAdded',
+              'DIV',
+              'by-id',
+              'DIV',
+              pageUrl,
+              undefined,
+              'By ID',
+              {
+                elementLocator: {type: 'id', element: 'by-id'},
+                interactable: {visible: true, enabled: true, pointer: true},
+              }
+            ),
+            reportObject(
+              'nodeAdded',
+              'DIV',
+              '',
+              'DIV',
+              pageUrl,
+              undefined,
+              'By class',
+              {
+                elementLocator: {type: 'className', element: 'unique-class'},
+                interactable: {visible: true, enabled: true, pointer: true},
+              }
+            ),
+            reportObject(
+              'nodeAdded',
+              'DIV',
+              '',
+              'DIV',
+              pageUrl,
+              undefined,
+              'By css',
+              {
+                elementLocator: {
+                  type: 'cssSelector',
+                  element: 'body > div > div',
+                },
+                interactable: {visible: true, enabled: true, pointer: true},
+              }
+            ),
+            reportObject(
+              'nodeAdded',
+              'DIV',
+              '',
+              'DIV',
+              pageUrl,
+              undefined,
+              'By xpath',
+              {
+                elementLocator: {
+                  type: 'xpath',
+                  element: '/html/body/div[4]',
+                },
+                interactable: {visible: true, enabled: true, pointer: true},
+              }
+            ),
+          ])
+        );
+      });
     });
   });
 
@@ -330,14 +343,15 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/linkedpage3.html`);
     await driver.toggleRecording();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/linkedpage3.html'
-      ),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/linkedpage3.html'
+        ),
+      ]);
+    });
   });
 
   test('Should init script once for several opened pages', async () => {
@@ -350,26 +364,28 @@ function integrationTests(
     await wd.wait(until.urlContains('linkedpage2.html'));
     await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')));
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/linkedpage1.html'
-      ),
-      reportZestStatementScrollTo(3, 'click'),
-      reportZestStatementClick(4, 'click'),
-      reportZestStatementScrollTo(5, 'click'),
-      reportZestStatementClick(6, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/linkedpage1.html'
+        ),
+        reportZestStatementScrollTo(3, 'click'),
+        reportZestStatementClick(4, 'click'),
+        reportZestStatementScrollTo(5, 'click'),
+        reportZestStatementClick(6, 'click'),
+      ]);
+    });
   });
 
   test('Should Disable Extension', async () => {
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
-    await eventsProcessed();
     // Then
-    expect(actualData).toStrictEqual([]);
+    await expectEventually(() => {
+      expect(actualData).toStrictEqual([]);
+    });
   });
 
   test('Should miss redirection', async () => {
@@ -377,14 +393,15 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/redirect/`);
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+      ]);
+    });
   });
 
   test('Should record login URL', async () => {
@@ -392,25 +409,27 @@ function integrationTests(
     await driver.toggleRecording(
       `http://localhost:${_HTTPPORT}/webpages/interactions.html`
     );
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+      ]);
+    });
   });
 
   test('Should record login URL even if redirection', async () => {
     // Given / When
     await driver.toggleRecording(`http://localhost:${_HTTPPORT}/redirect/`);
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch('http://localhost:1801/redirect/'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch('http://localhost:1801/redirect/'),
+      ]);
+    });
   });
 
   test('Should record click', async () => {
@@ -418,18 +437,19 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'click'),
-      reportZestStatementClick(4, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'click'),
+        reportZestStatementClick(4, 'click'),
+      ]);
+    });
   });
 
   test('Should record click that does not bubble', async () => {
@@ -437,18 +457,19 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.findElement(By.id('click-no-bubble')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'click-no-bubble'),
-      reportZestStatementClick(4, 'click-no-bubble'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'click-no-bubble'),
+        reportZestStatementClick(4, 'click-no-bubble'),
+      ]);
+    });
   });
 
   test('Should record click with start URL delay', async () => {
@@ -459,16 +480,17 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')), 12000);
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html?delay=5000'
-      ),
-      reportZestStatementScrollTo(3, 'click', 'id', 10000),
-      reportZestStatementClick(4, 'click', 'id', 10000),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html?delay=5000'
+        ),
+        reportZestStatementScrollTo(3, 'click', 'id', 10000),
+        reportZestStatementClick(4, 'click', 'id', 10000),
+      ]);
+    });
   });
 
   test('Should record send keys', async () => {
@@ -476,21 +498,22 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.findElement(By.id('input-1')).sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'input-1'),
-      reportZestStatementSendKeys(4, 'input-1', 'testinput'),
-      reportZestStatementScrollTo(5, 'click'),
-      reportZestStatementClick(6, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'input-1'),
+        reportZestStatementSendKeys(4, 'input-1', 'testinput'),
+        reportZestStatementScrollTo(5, 'click'),
+        reportZestStatementClick(6, 'click'),
+      ]);
+    });
   });
 
   test('Should record send keys waiting enough', async () => {
@@ -498,25 +521,26 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.findElement(By.id('click')).click();
     await eventsProcessed(5000);
     await wd.findElement(By.id('input-1')).sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'click'),
-      reportZestStatementClick(4, 'click'),
-      reportZestStatementScrollTo(5, 'input-1', 'id', 10000),
-      reportZestStatementSendKeys(6, 'input-1', 'testinput', 'id', 10000),
-      reportZestStatementScrollTo(7, 'click'),
-      reportZestStatementClick(8, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'click'),
+        reportZestStatementClick(4, 'click'),
+        reportZestStatementScrollTo(5, 'input-1', 'id', 10000),
+        reportZestStatementSendKeys(6, 'input-1', 'testinput', 'id', 10000),
+        reportZestStatementScrollTo(7, 'click'),
+        reportZestStatementClick(8, 'click'),
+      ]);
+    });
   });
 
   test('Should record appending existing input text', async () => {
@@ -524,25 +548,27 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('input-3-filled')).sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'input-3-filled'),
-      reportZestStatementClear(4, 'input-3-filled'),
-      reportZestStatementSendKeys(
-        5,
-        'input-3-filled',
-        'Existing texttestinput'
-      ),
-      reportZestStatementScrollTo(6, 'click'),
-      reportZestStatementClick(7, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'input-3-filled'),
+        reportZestStatementClear(4, 'input-3-filled'),
+        reportZestStatementSendKeys(
+          5,
+          'input-3-filled',
+          'Existing texttestinput'
+        ),
+        reportZestStatementScrollTo(6, 'click'),
+        reportZestStatementClick(7, 'click'),
+      ]);
+    });
   });
 
   test('Should record inserting before existing input text', async () => {
@@ -550,27 +576,29 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     const inputElement = await wd.findElement(By.id('input-3-filled'));
     await focus(wd, inputElement);
     await inputElement.sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'input-3-filled'),
-      reportZestStatementClear(4, 'input-3-filled'),
-      reportZestStatementSendKeys(
-        5,
-        'input-3-filled',
-        'testinputExisting text'
-      ),
-      reportZestStatementScrollTo(6, 'click'),
-      reportZestStatementClick(7, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'input-3-filled'),
+        reportZestStatementClear(4, 'input-3-filled'),
+        reportZestStatementSendKeys(
+          5,
+          'input-3-filled',
+          'testinputExisting text'
+        ),
+        reportZestStatementScrollTo(6, 'click'),
+        reportZestStatementClick(7, 'click'),
+      ]);
+    });
   });
 
   test('Should record appending existing input textarea', async () => {
@@ -578,21 +606,23 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('textarea-1')).sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'textarea-1'),
-      reportZestStatementClear(4, 'textarea-1'),
-      reportZestStatementSendKeys(5, 'textarea-1', 'Existing texttestinput'),
-      reportZestStatementScrollTo(6, 'click'),
-      reportZestStatementClick(7, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'textarea-1'),
+        reportZestStatementClear(4, 'textarea-1'),
+        reportZestStatementSendKeys(5, 'textarea-1', 'Existing texttestinput'),
+        reportZestStatementScrollTo(6, 'click'),
+        reportZestStatementClick(7, 'click'),
+      ]);
+    });
   });
 
   test('Should record inserting before existing input textarea', async () => {
@@ -600,23 +630,25 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     const inputElement = await wd.findElement(By.id('textarea-1'));
     await focus(wd, inputElement);
     await inputElement.sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'textarea-1'),
-      reportZestStatementClear(4, 'textarea-1'),
-      reportZestStatementSendKeys(5, 'textarea-1', 'testinputExisting text'),
-      reportZestStatementScrollTo(6, 'click'),
-      reportZestStatementClick(7, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'textarea-1'),
+        reportZestStatementClear(4, 'textarea-1'),
+        reportZestStatementSendKeys(5, 'textarea-1', 'testinputExisting text'),
+        reportZestStatementScrollTo(6, 'click'),
+        reportZestStatementClick(7, 'click'),
+      ]);
+    });
   });
 
   test('Should record clear before send keys for input with existing value', async () => {
@@ -624,21 +656,23 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('input-3-filled')).sendKeys('new');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'input-3-filled'),
-      reportZestStatementClear(4, 'input-3-filled'),
-      reportZestStatementSendKeys(5, 'input-3-filled', 'Existing textnew'),
-      reportZestStatementScrollTo(6, 'click'),
-      reportZestStatementClick(7, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'input-3-filled'),
+        reportZestStatementClear(4, 'input-3-filled'),
+        reportZestStatementSendKeys(5, 'input-3-filled', 'Existing textnew'),
+        reportZestStatementScrollTo(6, 'click'),
+        reportZestStatementClick(7, 'click'),
+      ]);
+    });
   });
 
   test('Should not record clear for empty input', async () => {
@@ -646,20 +680,22 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('input-1')).sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'input-1'),
-      reportZestStatementSendKeys(4, 'input-1', 'testinput'),
-      reportZestStatementScrollTo(5, 'click'),
-      reportZestStatementClick(6, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'input-1'),
+        reportZestStatementSendKeys(4, 'input-1', 'testinput'),
+        reportZestStatementScrollTo(5, 'click'),
+        reportZestStatementClick(6, 'click'),
+      ]);
+    });
   });
 
   test('Should record clear before send keys for dynamically set input value', async () => {
@@ -667,33 +703,34 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/dynamic-fill.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.findElement(By.id('fill-button')).click();
     const inputElement = await wd.findElement(By.id('dynamic-input'));
     await inputElement.click();
     await inputElement.sendKeys(Key.END, ' + new text');
     await wd.findElement(By.id('submit')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        `http://localhost:${_HTTPPORT}/webpages/dynamic-fill.html`
-      ),
-      reportZestStatementScrollTo(3, 'fill-button'),
-      reportZestStatementClick(4, 'fill-button'),
-      reportZestStatementScrollTo(5, 'dynamic-input'),
-      reportZestStatementClick(6, 'dynamic-input'),
-      reportZestStatementScrollTo(7, 'dynamic-input'),
-      reportZestStatementClear(8, 'dynamic-input'),
-      reportZestStatementSendKeys(
-        9,
-        'dynamic-input',
-        'filled by button + new text'
-      ),
-      reportZestStatementScrollTo(10, 'submit'),
-      reportZestStatementClick(11, 'submit'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          `http://localhost:${_HTTPPORT}/webpages/dynamic-fill.html`
+        ),
+        reportZestStatementScrollTo(3, 'fill-button'),
+        reportZestStatementClick(4, 'fill-button'),
+        reportZestStatementScrollTo(5, 'dynamic-input'),
+        reportZestStatementClick(6, 'dynamic-input'),
+        reportZestStatementScrollTo(7, 'dynamic-input'),
+        reportZestStatementClear(8, 'dynamic-input'),
+        reportZestStatementSendKeys(
+          9,
+          'dynamic-input',
+          'filled by button + new text'
+        ),
+        reportZestStatementScrollTo(10, 'submit'),
+        reportZestStatementClick(11, 'submit'),
+      ]);
+    });
   });
 
   test('Should record input set by script without native change event', async () => {
@@ -701,21 +738,22 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/scripted-mask.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.findElement(By.id('masked-input')).sendKeys('12345');
     await wd.findElement(By.id('submit')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        `http://localhost:${_HTTPPORT}/webpages/scripted-mask.html`
-      ),
-      reportZestStatementScrollTo(3, 'masked-input'),
-      reportZestStatementSendKeys(4, 'masked-input', '12345'),
-      reportZestStatementScrollTo(5, 'submit'),
-      reportZestStatementClick(6, 'submit'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          `http://localhost:${_HTTPPORT}/webpages/scripted-mask.html`
+        ),
+        reportZestStatementScrollTo(3, 'masked-input'),
+        reportZestStatementSendKeys(4, 'masked-input', '12345'),
+        reportZestStatementScrollTo(5, 'submit'),
+        reportZestStatementClick(6, 'submit'),
+      ]);
+    });
   });
 
   test('Should not record value set by script without user edit', async () => {
@@ -723,7 +761,7 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/scripted-update.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     const input = await wd.findElement(By.id('auto-input'));
     await input.click();
     await wd.wait(
@@ -732,18 +770,19 @@ function integrationTests(
     );
     await input.sendKeys(Key.TAB);
     await wd.findElement(By.id('submit')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        `http://localhost:${_HTTPPORT}/webpages/scripted-update.html`
-      ),
-      reportZestStatementScrollTo(3, 'auto-input'),
-      reportZestStatementClick(4, 'auto-input'),
-      reportZestStatementScrollTo(5, 'submit'),
-      reportZestStatementClick(6, 'submit'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          `http://localhost:${_HTTPPORT}/webpages/scripted-update.html`
+        ),
+        reportZestStatementScrollTo(3, 'auto-input'),
+        reportZestStatementClick(4, 'auto-input'),
+        reportZestStatementScrollTo(5, 'submit'),
+        reportZestStatementClick(6, 'submit'),
+      ]);
+    });
   });
 
   test('Should record final value after script handled deletion', async () => {
@@ -751,23 +790,24 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/scripted-update.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd
       .findElement(By.id('masked-input'))
       .sendKeys('123', Key.BACK_SPACE, '4');
     await wd.findElement(By.id('submit')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        `http://localhost:${_HTTPPORT}/webpages/scripted-update.html`
-      ),
-      reportZestStatementScrollTo(3, 'masked-input'),
-      reportZestStatementSendKeys(4, 'masked-input', '124'),
-      reportZestStatementScrollTo(5, 'submit'),
-      reportZestStatementClick(6, 'submit'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          `http://localhost:${_HTTPPORT}/webpages/scripted-update.html`
+        ),
+        reportZestStatementScrollTo(3, 'masked-input'),
+        reportZestStatementSendKeys(4, 'masked-input', '124'),
+        reportZestStatementScrollTo(5, 'submit'),
+        reportZestStatementClick(6, 'submit'),
+      ]);
+    });
   });
 
   test('Should not record scripted input when only focus moves', async () => {
@@ -775,23 +815,24 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/scripted-update.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     const input = await wd.findElement(By.id('masked-input'));
     await input.click();
     await input.sendKeys(Key.TAB);
     await wd.findElement(By.id('submit')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        `http://localhost:${_HTTPPORT}/webpages/scripted-update.html`
-      ),
-      reportZestStatementScrollTo(3, 'masked-input'),
-      reportZestStatementClick(4, 'masked-input'),
-      reportZestStatementScrollTo(5, 'submit'),
-      reportZestStatementClick(6, 'submit'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          `http://localhost:${_HTTPPORT}/webpages/scripted-update.html`
+        ),
+        reportZestStatementScrollTo(3, 'masked-input'),
+        reportZestStatementClick(4, 'masked-input'),
+        reportZestStatementScrollTo(5, 'submit'),
+        reportZestStatementClick(6, 'submit'),
+      ]);
+    });
   });
 
   test('Should not record clear on automatically reset input', async () => {
@@ -799,30 +840,32 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/chat.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('chat-input')).sendKeys('hello');
     await wd.findElement(By.id('chat-send')).click();
     await wd.findElement(By.id('chat-input')).sendKeys('world');
     await wd.findElement(By.id('chat-send')).click();
     await wd.findElement(By.id('chat-input')).sendKeys('bye');
     await wd.findElement(By.id('chat-send')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch('http://localhost:1801/webpages/chat.html'),
-      reportZestStatementScrollTo(3, 'chat-input'),
-      reportZestStatementSendKeys(4, 'chat-input', 'hello'),
-      reportZestStatementScrollTo(5, 'chat-send'),
-      reportZestStatementClick(6, 'chat-send'),
-      reportZestStatementScrollTo(7, 'chat-input'),
-      reportZestStatementSendKeys(8, 'chat-input', 'world'),
-      reportZestStatementScrollTo(9, 'chat-send'),
-      reportZestStatementClick(10, 'chat-send'),
-      reportZestStatementScrollTo(11, 'chat-input'),
-      reportZestStatementSendKeys(12, 'chat-input', 'bye'),
-      reportZestStatementScrollTo(13, 'chat-send'),
-      reportZestStatementClick(14, 'chat-send'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch('http://localhost:1801/webpages/chat.html'),
+        reportZestStatementScrollTo(3, 'chat-input'),
+        reportZestStatementSendKeys(4, 'chat-input', 'hello'),
+        reportZestStatementScrollTo(5, 'chat-send'),
+        reportZestStatementClick(6, 'chat-send'),
+        reportZestStatementScrollTo(7, 'chat-input'),
+        reportZestStatementSendKeys(8, 'chat-input', 'world'),
+        reportZestStatementScrollTo(9, 'chat-send'),
+        reportZestStatementClick(10, 'chat-send'),
+        reportZestStatementScrollTo(11, 'chat-input'),
+        reportZestStatementSendKeys(12, 'chat-input', 'bye'),
+        reportZestStatementScrollTo(13, 'chat-send'),
+        reportZestStatementClick(14, 'chat-send'),
+      ]);
+    });
   });
 
   test('Should record option select', async () => {
@@ -830,22 +873,23 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')));
     await wd.findElement(By.id('cars')).sendKeys('audi');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'cars'),
-      reportZestStatementSendKeys(4, 'cars', 'Audi'),
-      reportZestStatementScrollTo(5, 'click'),
-      reportZestStatementClick(6, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'cars'),
+        reportZestStatementSendKeys(4, 'cars', 'Audi'),
+        reportZestStatementScrollTo(5, 'click'),
+        reportZestStatementClick(6, 'click'),
+      ]);
+    });
   });
 
   test('Should record long select with option near the bottom', async () => {
@@ -853,22 +897,23 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')));
     await wd.findElement(By.id('longlist')).sendKeys('Spinach');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'longlist'),
-      reportZestStatementSendKeys(4, 'longlist', 'Spinach'),
-      reportZestStatementScrollTo(5, 'click'),
-      reportZestStatementClick(6, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'longlist'),
+        reportZestStatementSendKeys(4, 'longlist', 'Spinach'),
+        reportZestStatementScrollTo(5, 'click'),
+        reportZestStatementClick(6, 'click'),
+      ]);
+    });
   });
 
   test('Should record return key', async () => {
@@ -876,21 +921,23 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     const input1 = await wd.findElement(By.id('input-1'));
     await input1.sendKeys('testinput');
     await input1.sendKeys(Key.ENTER);
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'input-1'),
-      reportZestStatementSendKeys(4, 'input-1', 'testinput'),
-      reportZestStatementScrollTo(5, 'input-1'),
-      reportZestStatementSubmit(6, 'input-1'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'input-1'),
+        reportZestStatementSendKeys(4, 'input-1', 'testinput'),
+        reportZestStatementScrollTo(5, 'input-1'),
+        reportZestStatementSubmit(6, 'input-1'),
+      ]);
+    });
   });
 
   test('Should stop recording', async () => {
@@ -902,9 +949,10 @@ function integrationTests(
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
     await wd.findElement(By.id('input-1')).sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toStrictEqual([]);
+    await expectEventually(() => {
+      expect(actualData).toStrictEqual([]);
+    });
   });
 
   test('Should download the script', async () => {
@@ -913,14 +961,17 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('script-name-input')).sendKeys('recordedScript');
+    await waitForStoredScriptName(driver, 'recordedScript');
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('click')).click();
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('save-script')).click();
     // When
-    await eventsProcessed();
     // Then
-    expect(downloadScriptName(downloadsDir.path)).toBe('recordedScript.zst');
+    await expectEventually(() => {
+      expect(downloadScriptName(downloadsDir.path)).toBe('recordedScript.zst');
+    });
   });
 
   test('Should download script with default statement delay option', async () => {
@@ -929,16 +980,19 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('script-name-input')).sendKeys('recordedScript');
+    await waitForStoredScriptName(driver, 'recordedScript');
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('click')).click();
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('save-script')).click();
     // When
-    await eventsProcessed();
     // Then
-    expect(JSON.parse(readDownloadedScript(downloadsDir.path)).options).toEqual(
-      {statementDelay: String(DEFAULT_STATEMENT_DELAY)}
-    );
+    await expectEventually(() => {
+      expect(
+        JSON.parse(readDownloadedScript(downloadsDir.path)).options
+      ).toEqual({statementDelay: String(DEFAULT_STATEMENT_DELAY)});
+    });
   });
 
   test('Should download script with no options when statement delay is 0', async () => {
@@ -948,16 +1002,19 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('script-name-input')).sendKeys('recordedScript');
+    await waitForStoredScriptName(driver, 'recordedScript');
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('click')).click();
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('save-script')).click();
     // When
-    await eventsProcessed();
     // Then
-    expect(
-      JSON.parse(readDownloadedScript(downloadsDir.path)).options
-    ).toBeUndefined();
+    await expectEventually(() => {
+      expect(
+        JSON.parse(readDownloadedScript(downloadsDir.path)).options
+      ).toBeUndefined();
+    });
   });
 
   test('Should download script with custom statement delay option', async () => {
@@ -967,16 +1024,19 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('script-name-input')).sendKeys('recordedScript');
+    await waitForStoredScriptName(driver, 'recordedScript');
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('click')).click();
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('save-script')).click();
     // When
-    await eventsProcessed();
     // Then
-    expect(JSON.parse(readDownloadedScript(downloadsDir.path)).options).toEqual(
-      {statementDelay: '5000'}
-    );
+    await expectEventually(() => {
+      expect(
+        JSON.parse(readDownloadedScript(downloadsDir.path)).options
+      ).toEqual({statementDelay: '5000'});
+    });
   });
 
   test('Should preserve recorded statements after period of inactivity', async () => {
@@ -985,7 +1045,9 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('script-name-input')).sendKeys('inactivity');
+    await waitForStoredScriptName(driver, 'inactivity');
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await eventsProcessed();
 
     // When
@@ -1019,24 +1081,26 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('input-1')).sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
     // When
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('record-btn')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'input-1'),
-      reportZestStatementSendKeys(4, 'input-1', 'testinput'),
-      reportZestStatementScrollTo(5, 'click'),
-      reportZestStatementClick(6, 'click'),
-      reportZestStatementClose(7),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'input-1'),
+        reportZestStatementSendKeys(4, 'input-1', 'testinput'),
+        reportZestStatementScrollTo(5, 'click'),
+        reportZestStatementClick(6, 'click'),
+        reportZestStatementClose(7),
+      ]);
+    });
   });
 
   test('Should send window handle close script when directly pressed save script', async () => {
@@ -1044,24 +1108,26 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('input-1')).sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
     // When
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('save-script')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementScrollTo(3, 'input-1'),
-      reportZestStatementSendKeys(4, 'input-1', 'testinput'),
-      reportZestStatementScrollTo(5, 'click'),
-      reportZestStatementClick(6, 'click'),
-      reportZestStatementClose(7),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementScrollTo(3, 'input-1'),
+        reportZestStatementSendKeys(4, 'input-1', 'testinput'),
+        reportZestStatementScrollTo(5, 'click'),
+        reportZestStatementClick(6, 'click'),
+        reportZestStatementClose(7),
+      ]);
+    });
   });
 
   test('Should configure downloaded script name', async () => {
@@ -1069,15 +1135,18 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.findElement(By.id('click')).click();
     await eventsProcessed();
     await wd.get(await driver.getPopupURL());
     await wd.findElement(By.id('script-name-input')).sendKeys('test-name');
+    await waitForStoredScriptName(driver, 'test-name');
     await wd.findElement(By.id('save-script')).click();
     // When
-    await eventsProcessed();
     // Then
-    expect(downloadScriptName(downloadsDir.path)).toBe('test-name.zst');
+    await expectEventually(() => {
+      expect(downloadScriptName(downloadsDir.path)).toBe('test-name.zst');
+    });
   });
 
   test('Should record frame switches', async () => {
@@ -1085,19 +1154,21 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
+    await recordingStarted(wd);
     await wd.switchTo().frame('frame1');
     wd.findElement(By.id('test-btn')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementSwitchToFrame(3, 0, ''),
-      reportZestStatementScrollTo(4, 'test-btn'),
-      reportZestStatementClick(5, 'test-btn'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementSwitchToFrame(3, 0, ''),
+        reportZestStatementScrollTo(4, 'test-btn'),
+        reportZestStatementClick(5, 'test-btn'),
+      ]);
+    });
   });
 
   test('Should record frame submitted elements', async () => {
@@ -1111,24 +1182,27 @@ function integrationTests(
     const inputA = await wd.findElement(By.xpath('/html/body/div[2]/input'));
     await inputA.sendKeys('value');
     await inputA.sendKeys(Key.ENTER);
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch('http://localhost:1801/webpages/frameset.html'),
-      reportZestStatementSwitchToFrame(3, 0, ''),
-      reportZestStatementScrollTo(4, 'btn'),
-      reportZestStatementClick(5, 'btn'),
-      reportZestStatementScrollTo(6, 'body > div > input', 'cssSelector'),
-      reportZestStatementSendKeys(
-        7,
-        'body > div > input',
-        'value',
-        'cssSelector'
-      ),
-      reportZestStatementScrollTo(8, 'body > div > input', 'cssSelector'),
-      reportZestStatementSubmit(9, 'body > div > input', 'cssSelector'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/frameset.html'
+        ),
+        reportZestStatementSwitchToFrame(3, 0, ''),
+        reportZestStatementScrollTo(4, 'btn'),
+        reportZestStatementClick(5, 'btn'),
+        reportZestStatementScrollTo(6, 'body > div > input', 'cssSelector'),
+        reportZestStatementSendKeys(
+          7,
+          'body > div > input',
+          'value',
+          'cssSelector'
+        ),
+        reportZestStatementScrollTo(8, 'body > div > input', 'cssSelector'),
+        reportZestStatementSubmit(9, 'body > div > input', 'cssSelector'),
+      ]);
+    });
   });
 
   test('Should record frame interactions on delayed loaded frame', async () => {
@@ -1136,19 +1210,21 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/framesetDelay.html`);
+    await recordingStarted(wd);
     await wd.wait(until.ableToSwitchToFrame(0));
     await wd.wait(until.elementLocated(By.id('btn'))).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/framesetDelay.html'
-      ),
-      reportZestStatementSwitchToFrame(3, 0, ''),
-      reportZestStatementScrollTo(4, 'btn'),
-      reportZestStatementClick(5, 'btn'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/framesetDelay.html'
+        ),
+        reportZestStatementSwitchToFrame(3, 0, ''),
+        reportZestStatementScrollTo(4, 'btn'),
+        reportZestStatementClick(5, 'btn'),
+      ]);
+    });
   });
 
   test('Should record frame interactions on replaced frame', async () => {
@@ -1160,19 +1236,20 @@ function integrationTests(
     await wd.wait(until.ableToSwitchToFrame(0));
     await wd.wait(until.elementLocated(By.id('btn'))).click();
     await wd.wait(until.elementLocated(By.id('click'))).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/framesetReplace.html'
-      ),
-      reportZestStatementSwitchToFrame(3, 0, ''),
-      reportZestStatementScrollTo(4, 'btn'),
-      reportZestStatementClick(5, 'btn'),
-      reportZestStatementScrollTo(6, 'click'),
-      reportZestStatementClick(7, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/framesetReplace.html'
+        ),
+        reportZestStatementSwitchToFrame(3, 0, ''),
+        reportZestStatementScrollTo(4, 'btn'),
+        reportZestStatementClick(5, 'btn'),
+        reportZestStatementScrollTo(6, 'click'),
+        reportZestStatementClick(7, 'click'),
+      ]);
+    });
   });
 
   test('Should record interactions in same-origin frame after cross-origin frame', async () => {
@@ -1184,17 +1261,18 @@ function integrationTests(
     );
     await wd.wait(until.ableToSwitchToFrame(1));
     wd.findElement(By.id('test-btn')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        `http://localhost:${_HTTPPORT}/webpages/crossOriginFrame.html`
-      ),
-      reportZestStatementSwitchToFrame(3, 1, ''),
-      reportZestStatementScrollTo(4, 'test-btn'),
-      reportZestStatementClick(5, 'test-btn'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          `http://localhost:${_HTTPPORT}/webpages/crossOriginFrame.html`
+        ),
+        reportZestStatementSwitchToFrame(3, 1, ''),
+        reportZestStatementScrollTo(4, 'test-btn'),
+        reportZestStatementClick(5, 'test-btn'),
+      ]);
+    });
   });
 
   test('Should record interactions in same-origin frame added after timeout with cross-origin frame', async () => {
@@ -1206,17 +1284,18 @@ function integrationTests(
     );
     await wd.wait(until.ableToSwitchToFrame(1));
     wd.findElement(By.id('test-btn')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        `http://localhost:${_HTTPPORT}/webpages/crossOriginFrameDelay.html`
-      ),
-      reportZestStatementSwitchToFrame(3, 1, ''),
-      reportZestStatementScrollTo(4, 'test-btn'),
-      reportZestStatementClick(5, 'test-btn'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          `http://localhost:${_HTTPPORT}/webpages/crossOriginFrameDelay.html`
+        ),
+        reportZestStatementSwitchToFrame(3, 1, ''),
+        reportZestStatementScrollTo(4, 'test-btn'),
+        reportZestStatementClick(5, 'test-btn'),
+      ]);
+    });
   });
 
   test('Should record interactions in same-origin no-src frame added after timeout with cross-origin frame', async () => {
@@ -1228,17 +1307,18 @@ function integrationTests(
     );
     await wd.wait(until.ableToSwitchToFrame(1));
     wd.findElement(By.id('test-btn')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        `http://localhost:${_HTTPPORT}/webpages/crossOriginNoSrcFrameDelay.html`
-      ),
-      reportZestStatementSwitchToFrame(3, 1, ''),
-      reportZestStatementScrollTo(4, 'test-btn'),
-      reportZestStatementClick(5, 'test-btn'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          `http://localhost:${_HTTPPORT}/webpages/crossOriginNoSrcFrameDelay.html`
+        ),
+        reportZestStatementSwitchToFrame(3, 1, ''),
+        reportZestStatementScrollTo(4, 'test-btn'),
+        reportZestStatementClick(5, 'test-btn'),
+      ]);
+    });
   });
 
   test('Should not record interactions on floating container', async () => {
@@ -1247,15 +1327,16 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
     await wd.findElement(By.id('ZapfloatingDiv')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/interactions.html'
-      ),
-      reportZestStatementClose(3),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/interactions.html'
+        ),
+        reportZestStatementClose(3),
+      ]);
+    });
   });
 
   test('Should not record interactions on hidden element', async () => {
@@ -1263,20 +1344,22 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/hiddenElement.html`);
+    await recordingStarted(wd);
     await eventsProcessed();
     await wd.findElement(By.id('visibleButton')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/hiddenElement.html'
-      ),
-      reportZestStatementScrollTo(3, 'visibleButton'),
-      reportZestStatementClick(4, 'visibleButton'),
-      reportZestStatementScrollTo(5, 'visibleCheckBox'),
-      reportZestStatementSendKeys(6, 'visibleCheckBox', 'on', 'id'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/hiddenElement.html'
+        ),
+        reportZestStatementScrollTo(3, 'visibleButton'),
+        reportZestStatementClick(4, 'visibleButton'),
+        reportZestStatementScrollTo(5, 'visibleCheckBox'),
+        reportZestStatementSendKeys(6, 'visibleCheckBox', 'on', 'id'),
+      ]);
+    });
   });
 
   test('Should not record click before submit', async () => {
@@ -1284,21 +1367,23 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/submitClick.html`);
+    await recordingStarted(wd);
     const input = await wd.findElement(By.id('input'));
     await input.sendKeys('value');
     await input.sendKeys(Key.ENTER);
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/submitClick.html'
-      ),
-      reportZestStatementScrollTo(3, 'input'),
-      reportZestStatementSendKeys(4, 'input', 'value'),
-      reportZestStatementScrollTo(5, 'input'),
-      reportZestStatementSubmit(6, 'input'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/submitClick.html'
+        ),
+        reportZestStatementScrollTo(3, 'input'),
+        reportZestStatementSendKeys(4, 'input', 'value'),
+        reportZestStatementScrollTo(5, 'input'),
+        reportZestStatementSubmit(6, 'input'),
+      ]);
+    });
   });
 
   test('Should record click re-fired by site', async () => {
@@ -1308,16 +1393,17 @@ function integrationTests(
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/clickHijack.html`);
     await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')));
     await wd.findElement(By.id('hijacked')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/clickHijack.html'
-      ),
-      reportZestStatementScrollTo(3, 'hijacked'),
-      reportZestStatementClick(4, 'hijacked'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/clickHijack.html'
+        ),
+        reportZestStatementScrollTo(3, 'hijacked'),
+        reportZestStatementClick(4, 'hijacked'),
+      ]);
+    });
   });
 
   test('Should record both clicks when site adds extra click without suppressing real one', async () => {
@@ -1327,16 +1413,17 @@ function integrationTests(
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/clickHijack.html`);
     await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')));
     await wd.findElement(By.id('extra-click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/clickHijack.html'
-      ),
-      reportZestStatementScrollTo(3, 'extra-click'),
-      reportZestStatementClick(4, 'extra-click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/clickHijack.html'
+        ),
+        reportZestStatementScrollTo(3, 'extra-click'),
+        reportZestStatementClick(4, 'extra-click'),
+      ]);
+    });
   });
 
   test('Should record two clicks when user clicks same button twice', async () => {
@@ -1348,18 +1435,19 @@ function integrationTests(
     const btn = await wd.findElement(By.id('normal'));
     await btn.click();
     await btn.click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/clickHijack.html'
-      ),
-      reportZestStatementScrollTo(3, 'normal'),
-      reportZestStatementClick(4, 'normal'),
-      reportZestStatementScrollTo(5, 'normal'),
-      reportZestStatementClick(6, 'normal'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/clickHijack.html'
+        ),
+        reportZestStatementScrollTo(3, 'normal'),
+        reportZestStatementClick(4, 'normal'),
+        reportZestStatementScrollTo(5, 'normal'),
+        reportZestStatementClick(6, 'normal'),
+      ]);
+    });
   });
 
   test('Should not record programmatic click without user interaction', async () => {
@@ -1372,14 +1460,15 @@ function integrationTests(
     await wd.executeScript(() => {
       (document.getElementById('programmatic') as HTMLButtonElement).click();
     });
-    await eventsProcessed();
     // Then — no click recorded: detail=0 with no recent mousedown on this target
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/clickHijack.html'
-      ),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/clickHijack.html'
+        ),
+      ]);
+    });
   });
 
   test('Should record set localStorage', async () => {
@@ -1388,19 +1477,20 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     // When
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/localStorage.html`);
-    await eventsProcessed();
     // Then
-    expect(actualData).toContainEqual(
-      reportObject(
-        'localStorage',
-        '',
-        'test',
-        '',
-        'http://localhost:1801/webpages/localStorage.html',
-        undefined,
-        'localData'
-      )
-    );
+    await expectEventually(() => {
+      expect(actualData).toContainEqual(
+        reportObject(
+          'localStorage',
+          '',
+          'test',
+          '',
+          'http://localhost:1801/webpages/localStorage.html',
+          undefined,
+          'localData'
+        )
+      );
+    });
   });
 
   test('Should record set sessionStorage', async () => {
@@ -1409,19 +1499,20 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     // When
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/sessionStorage.html`);
-    await eventsProcessed();
     // Then
-    expect(actualData).toContainEqual(
-      reportObject(
-        'sessionStorage',
-        '',
-        'test',
-        '',
-        'http://localhost:1801/webpages/sessionStorage.html',
-        undefined,
-        'sessionData'
-      )
-    );
+    await expectEventually(() => {
+      expect(actualData).toContainEqual(
+        reportObject(
+          'sessionStorage',
+          '',
+          'test',
+          '',
+          'http://localhost:1801/webpages/sessionStorage.html',
+          undefined,
+          'sessionData'
+        )
+      );
+    });
   });
 
   test('Should record set localStorage with page open', async () => {
@@ -1432,19 +1523,20 @@ function integrationTests(
     await wd.get(
       `http://localhost:${_HTTPPORT}/webpages/localStorageDelay.html`
     );
-    await eventsProcessed();
     // Then
-    expect(actualData).toContainEqual(
-      reportObject(
-        'localStorage',
-        '',
-        'test',
-        '',
-        'http://localhost:1801/webpages/localStorageDelay.html',
-        undefined,
-        'localData'
-      )
-    );
+    await expectEventually(() => {
+      expect(actualData).toContainEqual(
+        reportObject(
+          'localStorage',
+          '',
+          'test',
+          '',
+          'http://localhost:1801/webpages/localStorageDelay.html',
+          undefined,
+          'localData'
+        )
+      );
+    });
   });
 
   test('Should record set sessionStorage with page open', async () => {
@@ -1455,19 +1547,20 @@ function integrationTests(
     await wd.get(
       `http://localhost:${_HTTPPORT}/webpages/sessionStorageDelay.html`
     );
-    await eventsProcessed();
     // Then
-    expect(actualData).toContainEqual(
-      reportObject(
-        'sessionStorage',
-        '',
-        'test',
-        '',
-        'http://localhost:1801/webpages/sessionStorageDelay.html',
-        undefined,
-        'sessionData'
-      )
-    );
+    await expectEventually(() => {
+      expect(actualData).toContainEqual(
+        reportObject(
+          'sessionStorage',
+          '',
+          'test',
+          '',
+          'http://localhost:1801/webpages/sessionStorageDelay.html',
+          undefined,
+          'sessionData'
+        )
+      );
+    });
   });
 
   test('Should record dup added link once', async () => {
@@ -1492,44 +1585,47 @@ function integrationTests(
       addLink();
     });
     await wd.wait(until.elementLocated(By.xpath('//a[3]')));
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportEvent(
-        'pageLoad',
-        'http://localhost:1801/webpages/integrationTest.html'
-      ),
-      reportObject(
-        'nodeAdded',
-        'A',
-        '',
-        'A',
-        'http://localhost:1801/webpages/integrationTest.html',
-        'http://localhost:1801/webpages/integrationTest.html#test',
-        'Link',
-        {
-          elementLocator: {type: 'cssSelector', element: 'body > a'},
-          interactable: {visible: true, enabled: true, pointer: true},
-        }
-      ),
-      reportEvent(
-        'domMutation',
-        'http://localhost:1801/webpages/integrationTest.html'
-      ),
-      reportObject(
-        'nodeAdded',
-        'A',
-        '',
-        'A',
-        'http://localhost:1801/webpages/integrationTest.html',
-        'https://www.example.com/',
-        'Test link',
-        {
-          elementLocator: {type: 'xpath', element: '/html/body/a[2]'},
-          interactable: {visible: true, enabled: true, pointer: true},
-        }
-      ),
-    ]);
+    await expectEventually(() => {
+      expect(inAnyOrder(actualData)).toEqual(
+        inAnyOrder([
+          reportEvent(
+            'pageLoad',
+            'http://localhost:1801/webpages/integrationTest.html'
+          ),
+          reportObject(
+            'nodeAdded',
+            'A',
+            '',
+            'A',
+            'http://localhost:1801/webpages/integrationTest.html',
+            'http://localhost:1801/webpages/integrationTest.html#test',
+            'Link',
+            {
+              elementLocator: {type: 'cssSelector', element: 'body > a'},
+              interactable: {visible: true, enabled: true, pointer: true},
+            }
+          ),
+          reportEvent(
+            'domMutation',
+            'http://localhost:1801/webpages/integrationTest.html'
+          ),
+          reportObject(
+            'nodeAdded',
+            'A',
+            '',
+            'A',
+            'http://localhost:1801/webpages/integrationTest.html',
+            'https://www.example.com/',
+            'Test link',
+            {
+              elementLocator: {type: 'xpath', element: '/html/body/a[2]'},
+              interactable: {visible: true, enabled: true, pointer: true},
+            }
+          ),
+        ])
+      );
+    });
   });
 
   test('Should report pointer elements', async () => {
@@ -1539,53 +1635,56 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     // When
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/pointerelements.html`);
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportEvent(
-        'pageLoad',
-        'http://localhost:1801/webpages/pointerelements.html'
-      ),
-      reportObject(
-        'nodeAdded',
-        'IMG',
-        'img1',
-        'IMG',
-        'http://localhost:1801/webpages/pointerelements.html',
-        undefined,
-        '',
-        {
-          elementLocator: {type: 'id', element: 'img1'},
-          interactable: {visible: true, enabled: true, pointer: true},
-        }
-      ),
-      reportObject(
-        'nodeAdded',
-        'DIV',
-        'div1',
-        'DIV',
-        'http://localhost:1801/webpages/pointerelements.html',
-        undefined,
-        'Page 1',
-        {
-          elementLocator: {type: 'id', element: 'div1'},
-          interactable: {visible: true, enabled: true, pointer: true},
-        }
-      ),
-      reportObject(
-        'nodeAdded',
-        'DIV',
-        'div2',
-        'DIV',
-        'http://localhost:1801/webpages/pointerelements.html',
-        undefined,
-        'Page 2',
-        {
-          elementLocator: {type: 'id', element: 'div2'},
-          interactable: {visible: true, enabled: true, pointer: true},
-        }
-      ),
-    ]);
+    await expectEventually(() => {
+      expect(inAnyOrder(actualData)).toEqual(
+        inAnyOrder([
+          reportEvent(
+            'pageLoad',
+            'http://localhost:1801/webpages/pointerelements.html'
+          ),
+          reportObject(
+            'nodeAdded',
+            'IMG',
+            'img1',
+            'IMG',
+            'http://localhost:1801/webpages/pointerelements.html',
+            undefined,
+            '',
+            {
+              elementLocator: {type: 'id', element: 'img1'},
+              interactable: {visible: true, enabled: true, pointer: true},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'DIV',
+            'div1',
+            'DIV',
+            'http://localhost:1801/webpages/pointerelements.html',
+            undefined,
+            'Page 1',
+            {
+              elementLocator: {type: 'id', element: 'div1'},
+              interactable: {visible: true, enabled: true, pointer: true},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'DIV',
+            'div2',
+            'DIV',
+            'http://localhost:1801/webpages/pointerelements.html',
+            undefined,
+            'Page 2',
+            {
+              elementLocator: {type: 'id', element: 'div2'},
+              interactable: {visible: true, enabled: true, pointer: true},
+            }
+          ),
+        ])
+      );
+    });
   });
 
   test('Should not report pointer elements with interactable tag ancestor', async () => {
@@ -1596,67 +1695,79 @@ function integrationTests(
     const url = `http://localhost:${_HTTPPORT}/webpages/pointerelementsparent.html`;
     // When
     await wd.get(url);
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportEvent('pageLoad', url),
-      reportObject('nodeAdded', 'A', '', 'A', url, `${url}#`, 'link child', {
-        elementLocator: {type: 'cssSelector', element: 'body > a'},
-        interactable: {visible: true, enabled: true, pointer: true},
-      }),
-      reportObject(
-        'nodeAdded',
-        'BUTTON',
-        'btn-deep',
-        'BUTTON',
-        url,
-        undefined,
-        'deep',
-        {
-          elementLocator: {type: 'id', element: 'btn-deep'},
-          interactable: {visible: true, enabled: true, pointer: false},
-        }
-      ),
-      reportObject(
-        'nodeAdded',
-        'BUTTON',
-        'btn-outer',
-        'BUTTON',
-        url,
-        undefined,
-        'beyond',
-        {
-          elementLocator: {type: 'id', element: 'btn-outer'},
-          interactable: {visible: true, enabled: true, pointer: false},
-        }
-      ),
-      reportObject(
-        'nodeAdded',
-        'DIV',
-        'div1',
-        'DIV',
-        url,
-        undefined,
-        'Standalone',
-        {
-          elementLocator: {type: 'id', element: 'div1'},
-          interactable: {visible: true, enabled: true, pointer: true},
-        }
-      ),
-      reportObject(
-        'nodeAdded',
-        'SPAN',
-        'span-beyond-limit',
-        'SPAN',
-        url,
-        undefined,
-        'beyond',
-        {
-          elementLocator: {type: 'id', element: 'span-beyond-limit'},
-          interactable: {visible: true, enabled: true, pointer: true},
-        }
-      ),
-    ]);
+    await expectEventually(() => {
+      expect(inAnyOrder(actualData)).toEqual(
+        inAnyOrder([
+          reportEvent('pageLoad', url),
+          reportObject(
+            'nodeAdded',
+            'A',
+            '',
+            'A',
+            url,
+            `${url}#`,
+            'link child',
+            {
+              elementLocator: {type: 'cssSelector', element: 'body > a'},
+              interactable: {visible: true, enabled: true, pointer: true},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'BUTTON',
+            'btn-deep',
+            'BUTTON',
+            url,
+            undefined,
+            'deep',
+            {
+              elementLocator: {type: 'id', element: 'btn-deep'},
+              interactable: {visible: true, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'BUTTON',
+            'btn-outer',
+            'BUTTON',
+            url,
+            undefined,
+            'beyond',
+            {
+              elementLocator: {type: 'id', element: 'btn-outer'},
+              interactable: {visible: true, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'DIV',
+            'div1',
+            'DIV',
+            url,
+            undefined,
+            'Standalone',
+            {
+              elementLocator: {type: 'id', element: 'div1'},
+              interactable: {visible: true, enabled: true, pointer: true},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'SPAN',
+            'span-beyond-limit',
+            'SPAN',
+            url,
+            undefined,
+            'beyond',
+            {
+              elementLocator: {type: 'id', element: 'span-beyond-limit'},
+              interactable: {visible: true, enabled: true, pointer: true},
+            }
+          ),
+        ])
+      );
+    });
   });
 
   test('Should report textarea', async () => {
@@ -1665,23 +1776,24 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     // When
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
-    await eventsProcessed();
     // Then
-    expect(actualData).toContainEqual(
-      reportObject(
-        'nodeAdded',
-        'TEXTAREA',
-        'textarea-1',
-        'TEXTAREA',
-        `http://localhost:${_HTTPPORT}/webpages/interactions.html`,
-        undefined,
-        'Existing text',
-        {
-          elementLocator: {type: 'id', element: 'textarea-1'},
-          interactable: {visible: true, enabled: true, pointer: false},
-        }
-      )
-    );
+    await expectEventually(() => {
+      expect(actualData).toContainEqual(
+        reportObject(
+          'nodeAdded',
+          'TEXTAREA',
+          'textarea-1',
+          'TEXTAREA',
+          `http://localhost:${_HTTPPORT}/webpages/interactions.html`,
+          undefined,
+          'Existing text',
+          {
+            elementLocator: {type: 'id', element: 'textarea-1'},
+            interactable: {visible: true, enabled: true, pointer: false},
+          }
+        )
+      );
+    });
   });
 
   test('Should report select', async () => {
@@ -1690,38 +1802,39 @@ function integrationTests(
     const wd = await driver.getWebDriver();
     // When
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/interactions.html`);
-    await eventsProcessed();
     // Then
-    expect(actualData).toContainEqual(
-      reportObject(
-        'nodeAdded',
-        'SELECT',
-        'cars',
-        'SELECT',
-        `http://localhost:${_HTTPPORT}/webpages/interactions.html`,
-        undefined,
-        'volvo',
-        {
-          elementLocator: {type: 'id', element: 'cars'},
-          interactable: {visible: true, enabled: true, pointer: false},
-        }
-      )
-    );
-    expect(actualData).toContainEqual(
-      reportObject(
-        'nodeAdded',
-        'SELECT',
-        'longlist',
-        'SELECT',
-        `http://localhost:${_HTTPPORT}/webpages/interactions.html`,
-        undefined,
-        'v01',
-        {
-          elementLocator: {type: 'id', element: 'longlist'},
-          interactable: {visible: true, enabled: true, pointer: false},
-        }
-      )
-    );
+    await expectEventually(() => {
+      expect(actualData).toContainEqual(
+        reportObject(
+          'nodeAdded',
+          'SELECT',
+          'cars',
+          'SELECT',
+          `http://localhost:${_HTTPPORT}/webpages/interactions.html`,
+          undefined,
+          'volvo',
+          {
+            elementLocator: {type: 'id', element: 'cars'},
+            interactable: {visible: true, enabled: true, pointer: false},
+          }
+        )
+      );
+      expect(actualData).toContainEqual(
+        reportObject(
+          'nodeAdded',
+          'SELECT',
+          'longlist',
+          'SELECT',
+          `http://localhost:${_HTTPPORT}/webpages/interactions.html`,
+          undefined,
+          'v01',
+          {
+            elementLocator: {type: 'id', element: 'longlist'},
+            interactable: {visible: true, enabled: true, pointer: false},
+          }
+        )
+      );
+    });
   });
 
   test('Should use className for input with stable unique class', async () => {
@@ -1731,22 +1844,28 @@ function integrationTests(
     await wd.get(
       `http://localhost:${_HTTPPORT}/webpages/stableClassInput.html`
     );
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')));
     await wd.findElement(By.css('.stable-class')).sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/stableClassInput.html'
-      ),
-      reportZestStatementScrollTo(3, 'stable-class', 'className'),
-      reportZestStatementSendKeys(4, 'stable-class', 'testinput', 'className'),
-      reportZestStatementScrollTo(5, 'click'),
-      reportZestStatementClick(6, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/stableClassInput.html'
+        ),
+        reportZestStatementScrollTo(3, 'stable-class', 'className'),
+        reportZestStatementSendKeys(
+          4,
+          'stable-class',
+          'testinput',
+          'className'
+        ),
+        reportZestStatementScrollTo(5, 'click'),
+        reportZestStatementClick(6, 'click'),
+      ]);
+    });
   });
 
   test('Should use cssSelector when static input class changes on typing', async () => {
@@ -1756,27 +1875,28 @@ function integrationTests(
     await wd.get(
       `http://localhost:${_HTTPPORT}/webpages/dynamicClassStatic.html`
     );
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')));
     await wd.findElement(By.css('.input-empty')).sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/dynamicClassStatic.html'
-      ),
-      reportZestStatementScrollTo(3, 'body > input', 'cssSelector'),
-      reportZestStatementSendKeys(
-        4,
-        'body > input',
-        'testinput',
-        'cssSelector'
-      ),
-      reportZestStatementScrollTo(5, 'click'),
-      reportZestStatementClick(6, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/dynamicClassStatic.html'
+        ),
+        reportZestStatementScrollTo(3, 'body > input', 'cssSelector'),
+        reportZestStatementSendKeys(
+          4,
+          'body > input',
+          'testinput',
+          'cssSelector'
+        ),
+        reportZestStatementScrollTo(5, 'click'),
+        reportZestStatementClick(6, 'click'),
+      ]);
+    });
   });
 
   test('Should use cssSelector when dynamically added input class changes on typing', async () => {
@@ -1786,31 +1906,32 @@ function integrationTests(
     await wd.get(
       `http://localhost:${_HTTPPORT}/webpages/dynamicClassDynamic.html`
     );
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')));
     await wd.findElement(By.id('add-input')).click();
     await wd.wait(until.elementLocated(By.css('input')));
     await wd.findElement(By.css('input')).sendKeys('testinput');
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/dynamicClassDynamic.html'
-      ),
-      reportZestStatementScrollTo(3, 'add-input'),
-      reportZestStatementClick(4, 'add-input'),
-      reportZestStatementScrollTo(5, 'body > input', 'cssSelector'),
-      reportZestStatementSendKeys(
-        6,
-        'body > input',
-        'testinput',
-        'cssSelector'
-      ),
-      reportZestStatementScrollTo(7, 'click'),
-      reportZestStatementClick(8, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/dynamicClassDynamic.html'
+        ),
+        reportZestStatementScrollTo(3, 'add-input'),
+        reportZestStatementClick(4, 'add-input'),
+        reportZestStatementScrollTo(5, 'body > input', 'cssSelector'),
+        reportZestStatementSendKeys(
+          6,
+          'body > input',
+          'testinput',
+          'cssSelector'
+        ),
+        reportZestStatementScrollTo(7, 'click'),
+        reportZestStatementClick(8, 'click'),
+      ]);
+    });
   });
 
   test('Should use cssSelector when dynamically added input has a pre-filled value', async () => {
@@ -1820,26 +1941,27 @@ function integrationTests(
     await wd.get(
       `http://localhost:${_HTTPPORT}/webpages/dynamicClassPrefilled.html`
     );
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')));
     await wd.findElement(By.id('add-input')).click();
     await wd.wait(until.elementLocated(By.css('input')));
     await wd.findElement(By.css('input')).click();
     await wd.findElement(By.id('click')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch(
-        'http://localhost:1801/webpages/dynamicClassPrefilled.html'
-      ),
-      reportZestStatementScrollTo(3, 'add-input'),
-      reportZestStatementClick(4, 'add-input'),
-      reportZestStatementScrollTo(5, 'body > input', 'cssSelector'),
-      reportZestStatementClick(6, 'body > input', 'cssSelector'),
-      reportZestStatementScrollTo(7, 'click'),
-      reportZestStatementClick(8, 'click'),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/dynamicClassPrefilled.html'
+        ),
+        reportZestStatementScrollTo(3, 'add-input'),
+        reportZestStatementClick(4, 'add-input'),
+        reportZestStatementScrollTo(5, 'body > input', 'cssSelector'),
+        reportZestStatementClick(6, 'body > input', 'cssSelector'),
+        reportZestStatementScrollTo(7, 'click'),
+        reportZestStatementClick(8, 'click'),
+      ]);
+    });
   });
 
   test('Should ignore ZAP div', async () => {
@@ -1847,35 +1969,43 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/divtest.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')));
     await wd.findElement(By.id('btn')).click();
     await eventsProcessed();
     await wd.findElement(By.xpath('/html/body/div[3]/button')).click();
     await eventsProcessed();
     await wd.findElement(By.xpath('/html/body/div[3]/span[1]')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch('http://localhost:1801/webpages/divtest.html'),
-      reportZestStatementScrollTo(3, 'btn'),
-      reportZestStatementClick(4, 'btn'),
-      reportZestStatementScrollTo(
-        5,
-        '/html/body/div[2]/button',
-        'xpath',
-        10000
-      ),
-      reportZestStatementClick(6, '/html/body/div[2]/button', 'xpath', 10000),
-      reportZestStatementScrollTo(
-        7,
-        '/html/body/div[2]/span[1]',
-        'xpath',
-        10000
-      ),
-      reportZestStatementClick(8, '/html/body/div[2]/span[1]', 'xpath', 10000),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/divtest.html'
+        ),
+        reportZestStatementScrollTo(3, 'btn'),
+        reportZestStatementClick(4, 'btn'),
+        reportZestStatementScrollTo(
+          5,
+          '/html/body/div[2]/button',
+          'xpath',
+          10000
+        ),
+        reportZestStatementClick(6, '/html/body/div[2]/button', 'xpath', 10000),
+        reportZestStatementScrollTo(
+          7,
+          '/html/body/div[2]/span[1]',
+          'xpath',
+          10000
+        ),
+        reportZestStatementClick(
+          8,
+          '/html/body/div[2]/span[1]',
+          'xpath',
+          10000
+        ),
+      ]);
+    });
   });
 
   test('Should insert ZAP div after frameset', async () => {
@@ -1883,15 +2013,18 @@ function integrationTests(
     await driver.toggleRecording();
     const wd = await driver.getWebDriver();
     await wd.get(`http://localhost:${_HTTPPORT}/webpages/frameset.html`);
-    await pageLoaded(wd);
+    await recordingStarted(wd);
     await wd.findElement(By.xpath('/html/div/button')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual([
-      reportZestStatementComment(),
-      reportZestStatementLaunch('http://localhost:1801/webpages/frameset.html'),
-      reportZestStatementClose(3),
-    ]);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/frameset.html'
+        ),
+        reportZestStatementClose(3),
+      ]);
+    });
   });
 
   testif(browserName === BROWSERNAME.FIREFOX)(
@@ -1915,143 +2048,144 @@ function integrationTests(
     const url = `http://localhost:${_HTTPPORT}/webpages/interactableTest.html`;
     // When
     await wd.get(url);
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual(
-      expect.arrayContaining([
-        reportObject(
-          'nodeAdded',
-          'BUTTON',
-          'btn-aria-disabled',
-          'BUTTON',
-          url,
-          undefined,
-          'aria disabled',
-          {
-            elementLocator: {type: 'id', element: 'btn-aria-disabled'},
-            interactable: {visible: true, enabled: false, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeAdded',
-          'INPUT',
-          'input-disabled',
-          'INPUT',
-          url,
-          undefined,
-          '',
-          {
-            elementLocator: {type: 'id', element: 'input-disabled'},
-            interactable: {visible: true, enabled: false, pointer: false},
-            tagType: 'text',
-          }
-        ),
-        reportObject(
-          'nodeAdded',
-          'BUTTON',
-          'btn-aria-hidden',
-          'BUTTON',
-          url,
-          undefined,
-          'aria hidden',
-          {
-            elementLocator: {type: 'id', element: 'btn-aria-hidden'},
-            interactable: {visible: false, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeAdded',
-          'BUTTON',
-          'btn-css-display',
-          'BUTTON',
-          url,
-          undefined,
-          'css display',
-          {
-            elementLocator: {type: 'id', element: 'btn-css-display'},
-            interactable: {visible: false, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeAdded',
-          'BUTTON',
-          'btn-css-opacity',
-          'BUTTON',
-          url,
-          undefined,
-          'css opacity',
-          {
-            elementLocator: {type: 'id', element: 'btn-css-opacity'},
-            interactable: {visible: false, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeAdded',
-          'BUTTON',
-          'btn-css-visibility',
-          'BUTTON',
-          url,
-          undefined,
-          'css visibility',
-          {
-            elementLocator: {type: 'id', element: 'btn-css-visibility'},
-            interactable: {visible: false, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeAdded',
-          'BUTTON',
-          'btn-css-offset',
-          'BUTTON',
-          url,
-          undefined,
-          'css offset',
-          {
-            elementLocator: {type: 'id', element: 'btn-css-offset'},
-            interactable: {visible: false, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeAdded',
-          'BUTTON',
-          'btn-css-transition',
-          'BUTTON',
-          url,
-          undefined,
-          'css transition',
-          {
-            elementLocator: {type: 'id', element: 'btn-css-transition'},
-            interactable: {visible: false, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeAdded',
-          'BUTTON',
-          'btn-pointer',
-          'BUTTON',
-          url,
-          undefined,
-          'pointer style',
-          {
-            elementLocator: {type: 'id', element: 'btn-pointer'},
-            interactable: {visible: true, enabled: false, pointer: true},
-          }
-        ),
-        reportObject(
-          'nodeAdded',
-          'BUTTON',
-          'btn-in-transition-parent',
-          'BUTTON',
-          url,
-          undefined,
-          'child of transition',
-          {
-            elementLocator: {type: 'id', element: 'btn-in-transition-parent'},
-            interactable: {visible: false, enabled: true, pointer: false},
-          }
-        ),
-      ])
-    );
+    await expectEventually(() => {
+      expect(actualData).toEqual(
+        expect.arrayContaining([
+          reportObject(
+            'nodeAdded',
+            'BUTTON',
+            'btn-aria-disabled',
+            'BUTTON',
+            url,
+            undefined,
+            'aria disabled',
+            {
+              elementLocator: {type: 'id', element: 'btn-aria-disabled'},
+              interactable: {visible: true, enabled: false, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'INPUT',
+            'input-disabled',
+            'INPUT',
+            url,
+            undefined,
+            '',
+            {
+              elementLocator: {type: 'id', element: 'input-disabled'},
+              interactable: {visible: true, enabled: false, pointer: false},
+              tagType: 'text',
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'BUTTON',
+            'btn-aria-hidden',
+            'BUTTON',
+            url,
+            undefined,
+            'aria hidden',
+            {
+              elementLocator: {type: 'id', element: 'btn-aria-hidden'},
+              interactable: {visible: false, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'BUTTON',
+            'btn-css-display',
+            'BUTTON',
+            url,
+            undefined,
+            'css display',
+            {
+              elementLocator: {type: 'id', element: 'btn-css-display'},
+              interactable: {visible: false, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'BUTTON',
+            'btn-css-opacity',
+            'BUTTON',
+            url,
+            undefined,
+            'css opacity',
+            {
+              elementLocator: {type: 'id', element: 'btn-css-opacity'},
+              interactable: {visible: false, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'BUTTON',
+            'btn-css-visibility',
+            'BUTTON',
+            url,
+            undefined,
+            'css visibility',
+            {
+              elementLocator: {type: 'id', element: 'btn-css-visibility'},
+              interactable: {visible: false, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'BUTTON',
+            'btn-css-offset',
+            'BUTTON',
+            url,
+            undefined,
+            'css offset',
+            {
+              elementLocator: {type: 'id', element: 'btn-css-offset'},
+              interactable: {visible: false, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'BUTTON',
+            'btn-css-transition',
+            'BUTTON',
+            url,
+            undefined,
+            'css transition',
+            {
+              elementLocator: {type: 'id', element: 'btn-css-transition'},
+              interactable: {visible: false, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'BUTTON',
+            'btn-pointer',
+            'BUTTON',
+            url,
+            undefined,
+            'pointer style',
+            {
+              elementLocator: {type: 'id', element: 'btn-pointer'},
+              interactable: {visible: true, enabled: false, pointer: true},
+            }
+          ),
+          reportObject(
+            'nodeAdded',
+            'BUTTON',
+            'btn-in-transition-parent',
+            'BUTTON',
+            url,
+            undefined,
+            'child of transition',
+            {
+              elementLocator: {type: 'id', element: 'btn-in-transition-parent'},
+              interactable: {visible: false, enabled: true, pointer: false},
+            }
+          ),
+        ])
+      );
+    });
   });
 
   test('Should send nodeChanged when elements become interactable', async () => {
@@ -2064,143 +2198,144 @@ function integrationTests(
     actualData.length = 0;
     // When
     await wd.findElement(By.id('enable-btn')).click();
-    await eventsProcessed();
     // Then
-    expect(actualData).toEqual(
-      expect.arrayContaining([
-        reportObject(
-          'nodeChanged',
-          'BUTTON',
-          'btn-aria-disabled',
-          'BUTTON',
-          url,
-          undefined,
-          'aria disabled',
-          {
-            elementLocator: {type: 'id', element: 'btn-aria-disabled'},
-            interactable: {visible: true, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeChanged',
-          'INPUT',
-          'input-disabled',
-          'INPUT',
-          url,
-          undefined,
-          '',
-          {
-            elementLocator: {type: 'id', element: 'input-disabled'},
-            interactable: {visible: true, enabled: true, pointer: false},
-            tagType: 'text',
-          }
-        ),
-        reportObject(
-          'nodeChanged',
-          'BUTTON',
-          'btn-aria-hidden',
-          'BUTTON',
-          url,
-          undefined,
-          'aria hidden',
-          {
-            elementLocator: {type: 'id', element: 'btn-aria-hidden'},
-            interactable: {visible: true, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeChanged',
-          'BUTTON',
-          'btn-css-display',
-          'BUTTON',
-          url,
-          undefined,
-          'css display',
-          {
-            elementLocator: {type: 'id', element: 'btn-css-display'},
-            interactable: {visible: true, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeChanged',
-          'BUTTON',
-          'btn-css-opacity',
-          'BUTTON',
-          url,
-          undefined,
-          'css opacity',
-          {
-            elementLocator: {type: 'id', element: 'btn-css-opacity'},
-            interactable: {visible: true, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeChanged',
-          'BUTTON',
-          'btn-css-visibility',
-          'BUTTON',
-          url,
-          undefined,
-          'css visibility',
-          {
-            elementLocator: {type: 'id', element: 'btn-css-visibility'},
-            interactable: {visible: true, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeChanged',
-          'BUTTON',
-          'btn-css-offset',
-          'BUTTON',
-          url,
-          undefined,
-          'css offset',
-          {
-            elementLocator: {type: 'id', element: 'btn-css-offset'},
-            interactable: {visible: true, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeChanged',
-          'BUTTON',
-          'btn-css-transition',
-          'BUTTON',
-          url,
-          undefined,
-          'css transition',
-          {
-            elementLocator: {type: 'id', element: 'btn-css-transition'},
-            interactable: {visible: true, enabled: true, pointer: false},
-          }
-        ),
-        reportObject(
-          'nodeChanged',
-          'BUTTON',
-          'btn-pointer',
-          'BUTTON',
-          url,
-          undefined,
-          'pointer style',
-          {
-            elementLocator: {type: 'id', element: 'btn-pointer'},
-            interactable: {visible: true, enabled: true, pointer: true},
-          }
-        ),
-        reportObject(
-          'nodeChanged',
-          'BUTTON',
-          'btn-in-transition-parent',
-          'BUTTON',
-          url,
-          undefined,
-          'child of transition',
-          {
-            elementLocator: {type: 'id', element: 'btn-in-transition-parent'},
-            interactable: {visible: true, enabled: true, pointer: false},
-          }
-        ),
-      ])
-    );
+    await expectEventually(() => {
+      expect(actualData).toEqual(
+        expect.arrayContaining([
+          reportObject(
+            'nodeChanged',
+            'BUTTON',
+            'btn-aria-disabled',
+            'BUTTON',
+            url,
+            undefined,
+            'aria disabled',
+            {
+              elementLocator: {type: 'id', element: 'btn-aria-disabled'},
+              interactable: {visible: true, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeChanged',
+            'INPUT',
+            'input-disabled',
+            'INPUT',
+            url,
+            undefined,
+            '',
+            {
+              elementLocator: {type: 'id', element: 'input-disabled'},
+              interactable: {visible: true, enabled: true, pointer: false},
+              tagType: 'text',
+            }
+          ),
+          reportObject(
+            'nodeChanged',
+            'BUTTON',
+            'btn-aria-hidden',
+            'BUTTON',
+            url,
+            undefined,
+            'aria hidden',
+            {
+              elementLocator: {type: 'id', element: 'btn-aria-hidden'},
+              interactable: {visible: true, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeChanged',
+            'BUTTON',
+            'btn-css-display',
+            'BUTTON',
+            url,
+            undefined,
+            'css display',
+            {
+              elementLocator: {type: 'id', element: 'btn-css-display'},
+              interactable: {visible: true, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeChanged',
+            'BUTTON',
+            'btn-css-opacity',
+            'BUTTON',
+            url,
+            undefined,
+            'css opacity',
+            {
+              elementLocator: {type: 'id', element: 'btn-css-opacity'},
+              interactable: {visible: true, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeChanged',
+            'BUTTON',
+            'btn-css-visibility',
+            'BUTTON',
+            url,
+            undefined,
+            'css visibility',
+            {
+              elementLocator: {type: 'id', element: 'btn-css-visibility'},
+              interactable: {visible: true, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeChanged',
+            'BUTTON',
+            'btn-css-offset',
+            'BUTTON',
+            url,
+            undefined,
+            'css offset',
+            {
+              elementLocator: {type: 'id', element: 'btn-css-offset'},
+              interactable: {visible: true, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeChanged',
+            'BUTTON',
+            'btn-css-transition',
+            'BUTTON',
+            url,
+            undefined,
+            'css transition',
+            {
+              elementLocator: {type: 'id', element: 'btn-css-transition'},
+              interactable: {visible: true, enabled: true, pointer: false},
+            }
+          ),
+          reportObject(
+            'nodeChanged',
+            'BUTTON',
+            'btn-pointer',
+            'BUTTON',
+            url,
+            undefined,
+            'pointer style',
+            {
+              elementLocator: {type: 'id', element: 'btn-pointer'},
+              interactable: {visible: true, enabled: true, pointer: true},
+            }
+          ),
+          reportObject(
+            'nodeChanged',
+            'BUTTON',
+            'btn-in-transition-parent',
+            'BUTTON',
+            url,
+            undefined,
+            'child of transition',
+            {
+              elementLocator: {type: 'id', element: 'btn-in-transition-parent'},
+              interactable: {visible: true, enabled: true, pointer: false},
+            }
+          ),
+        ])
+      );
+    });
   });
 
   describe('popup windows', () => {
@@ -2256,13 +2391,6 @@ function integrationTests(
       );
     }
 
-    // The page can be loaded before the recording started in it
-    async function recordingStarted(): Promise<void> {
-      const wd = await driver.getWebDriver();
-      await pageLoaded(wd);
-      await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')), 10000);
-    }
-
     async function openPopup(
       buttonId: string,
       recording = true
@@ -2272,8 +2400,8 @@ function integrationTests(
       await wd.findElement(By.id(buttonId)).click();
       const handle = await switchToNewWindow(wd, known);
       if (recording) {
-        // Only starts once the popup has been registered
-        await recordingStarted();
+        // Once registered, the popup starts recording
+        await recordingStarted(wd);
       } else {
         await eventsProcessed(500);
       }
@@ -2290,7 +2418,7 @@ function integrationTests(
       await driver.toggleRecording();
       const wd = await driver.getWebDriver();
       await wd.get(openerUrl);
-      await recordingStarted();
+      await recordingStarted(wd);
       return wd.getWindowHandle();
     }
 
@@ -2300,16 +2428,17 @@ function integrationTests(
       // When
       await openPopup('open-popup');
       await submitInPopup('a');
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual([
-        reportZestStatementComment(),
-        reportZestStatementLaunch(openerUrl),
-        ...clicked(3, 'open-popup'),
-        ...popupFound(5, 'windowHandle2'),
-        ...typed(7, 'popup-input', 'a', 'windowHandle2'),
-        ...clicked(9, 'popup-submit', 'windowHandle2'),
-      ]);
+      await expectEventually(() => {
+        expect(actualData).toEqual([
+          reportZestStatementComment(),
+          reportZestStatementLaunch(openerUrl),
+          ...clicked(3, 'open-popup'),
+          ...popupFound(5, 'windowHandle2'),
+          ...typed(7, 'popup-input', 'a', 'windowHandle2'),
+          ...clicked(9, 'popup-submit', 'windowHandle2'),
+        ]);
+      });
     });
 
     test('Should start the recording in a window that has an opener', async () => {
@@ -2326,16 +2455,17 @@ function integrationTests(
       await wd.switchTo().window(popupHandle);
       // When
       await wd.navigate().refresh();
-      await recordingStarted();
+      await recordingStarted(wd);
       await submitInPopup('a');
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual([
-        reportZestStatementComment(),
-        reportZestStatementLaunch(popupUrl),
-        ...typed(3, 'popup-input', 'a', 'windowHandle1'),
-        ...clicked(5, 'popup-submit'),
-      ]);
+      await expectEventually(() => {
+        expect(actualData).toEqual([
+          reportZestStatementComment(),
+          reportZestStatementLaunch(popupUrl),
+          ...typed(3, 'popup-input', 'a', 'windowHandle1'),
+          ...clicked(5, 'popup-submit'),
+        ]);
+      });
     });
 
     test('Should keep the main window handle when the window the recording started in redirects', async () => {
@@ -2353,16 +2483,17 @@ function integrationTests(
       // When
       await wd.get(redirectUrl);
       await wd.wait(until.urlContains('popupWindow.html'), 10000);
-      await recordingStarted();
+      await recordingStarted(wd);
       await submitInPopup('a');
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual([
-        reportZestStatementComment(),
-        reportZestStatementLaunch(redirectUrl),
-        ...typed(3, 'popup-input', 'a', 'windowHandle1'),
-        ...clicked(5, 'popup-submit'),
-      ]);
+      await expectEventually(() => {
+        expect(actualData).toEqual([
+          reportZestStatementComment(),
+          reportZestStatementLaunch(redirectUrl),
+          ...typed(3, 'popup-input', 'a', 'windowHandle1'),
+          ...clicked(5, 'popup-submit'),
+        ]);
+      });
     });
 
     test('Should record clearing and synthetic clicks in a popup window with its handle', async () => {
@@ -2373,31 +2504,32 @@ function integrationTests(
       // When
       await wd.findElement(By.id('popup-prefilled')).sendKeys('y');
       await wd.findElement(By.id('popup-hijacked')).click();
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual([
-        reportZestStatementComment(),
-        reportZestStatementLaunch(openerUrl),
-        ...clicked(3, 'open-popup'),
-        ...popupFound(5, 'windowHandle2'),
-        reportZestStatementScrollTo(
-          7,
-          'popup-prefilled',
-          'id',
-          anyWait,
-          'windowHandle2'
-        ),
-        reportZestStatementClear(8, 'popup-prefilled', 'id', 'windowHandle2'),
-        reportZestStatementSendKeys(
-          9,
-          'popup-prefilled',
-          'xy',
-          'id',
-          anyWait,
-          'windowHandle2'
-        ),
-        ...clicked(10, 'popup-hijacked', 'windowHandle2'),
-      ]);
+      await expectEventually(() => {
+        expect(actualData).toEqual([
+          reportZestStatementComment(),
+          reportZestStatementLaunch(openerUrl),
+          ...clicked(3, 'open-popup'),
+          ...popupFound(5, 'windowHandle2'),
+          reportZestStatementScrollTo(
+            7,
+            'popup-prefilled',
+            'id',
+            anyWait,
+            'windowHandle2'
+          ),
+          reportZestStatementClear(8, 'popup-prefilled', 'id', 'windowHandle2'),
+          reportZestStatementSendKeys(
+            9,
+            'popup-prefilled',
+            'xy',
+            'id',
+            anyWait,
+            'windowHandle2'
+          ),
+          ...clicked(10, 'popup-hijacked', 'windowHandle2'),
+        ]);
+      });
     });
 
     test('Should keep the popup window handle when the popup loses its opener', async () => {
@@ -2415,17 +2547,18 @@ function integrationTests(
       );
       await wd.findElement(By.id('popup-input')).sendKeys('a');
       await wd.findElement(By.id('popup-hijacked')).click();
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual([
-        reportZestStatementComment(),
-        reportZestStatementLaunch(openerUrl),
-        ...clicked(3, 'open-popup'),
-        ...popupFound(5, 'windowHandle2'),
-        ...clicked(7, 'popup-coop', 'windowHandle2'),
-        ...typed(9, 'popup-input', 'a', 'windowHandle2'),
-        ...clicked(11, 'popup-hijacked', 'windowHandle2'),
-      ]);
+      await expectEventually(() => {
+        expect(actualData).toEqual([
+          reportZestStatementComment(),
+          reportZestStatementLaunch(openerUrl),
+          ...clicked(3, 'open-popup'),
+          ...popupFound(5, 'windowHandle2'),
+          ...clicked(7, 'popup-coop', 'windowHandle2'),
+          ...typed(9, 'popup-input', 'a', 'windowHandle2'),
+          ...clicked(11, 'popup-hijacked', 'windowHandle2'),
+        ]);
+      });
     });
 
     test('Should record closing a popup window and going back to the main one', async () => {
@@ -2440,19 +2573,20 @@ function integrationTests(
       await wd.switchTo().window(main);
       await eventsProcessed(500);
       await wd.findElement(By.id('main-click')).click();
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual([
-        reportZestStatementComment(),
-        reportZestStatementLaunch(openerUrl),
-        ...clicked(3, 'open-popup'),
-        ...popupFound(5, 'windowHandle2'),
-        ...typed(7, 'popup-input', 'a', 'windowHandle2'),
-        ...clicked(9, 'popup-submit', 'windowHandle2'),
-        reportZestStatementClose(11, 'windowHandle2'),
-        switched(12, 'windowHandle1'),
-        ...clicked(13, 'main-click'),
-      ]);
+      await expectEventually(() => {
+        expect(actualData).toEqual([
+          reportZestStatementComment(),
+          reportZestStatementLaunch(openerUrl),
+          ...clicked(3, 'open-popup'),
+          ...popupFound(5, 'windowHandle2'),
+          ...typed(7, 'popup-input', 'a', 'windowHandle2'),
+          ...clicked(9, 'popup-submit', 'windowHandle2'),
+          reportZestStatementClose(11, 'windowHandle2'),
+          switched(12, 'windowHandle1'),
+          ...clicked(13, 'main-click'),
+        ]);
+      });
     });
 
     test('Should record closing a popup window from the main one', async () => {
@@ -2465,20 +2599,21 @@ function integrationTests(
       // When
       await wd.switchTo().window(main);
       await wd.findElement(By.id('close-popup')).click();
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual([
-        reportZestStatementComment(),
-        reportZestStatementLaunch(openerUrl),
-        ...clicked(3, 'open-popup'),
-        ...popupFound(5, 'windowHandle2'),
-        ...typed(7, 'popup-input', 'a', 'windowHandle2'),
-        ...clicked(9, 'popup-submit', 'windowHandle2'),
-        switched(11, 'windowHandle1'),
-        ...clicked(12, 'close-popup'),
-        switched(14, 'windowHandle2'),
-        reportZestStatementClose(15, 'windowHandle2'),
-      ]);
+      await expectEventually(() => {
+        expect(actualData).toEqual([
+          reportZestStatementComment(),
+          reportZestStatementLaunch(openerUrl),
+          ...clicked(3, 'open-popup'),
+          ...popupFound(5, 'windowHandle2'),
+          ...typed(7, 'popup-input', 'a', 'windowHandle2'),
+          ...clicked(9, 'popup-submit', 'windowHandle2'),
+          switched(11, 'windowHandle1'),
+          ...clicked(12, 'close-popup'),
+          switched(14, 'windowHandle2'),
+          reportZestStatementClose(15, 'windowHandle2'),
+        ]);
+      });
     });
 
     test('Should record closing a popup window before a click in the main one right after', async () => {
@@ -2492,19 +2627,20 @@ function integrationTests(
       await wd.close();
       await wd.switchTo().window(main);
       await wd.findElement(By.id('main-click')).click();
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual([
-        reportZestStatementComment(),
-        reportZestStatementLaunch(openerUrl),
-        ...clicked(3, 'open-popup'),
-        ...popupFound(5, 'windowHandle2'),
-        ...typed(7, 'popup-input', 'a', 'windowHandle2'),
-        ...clicked(9, 'popup-submit', 'windowHandle2'),
-        reportZestStatementClose(11, 'windowHandle2'),
-        switched(12, 'windowHandle1'),
-        ...clicked(13, 'main-click'),
-      ]);
+      await expectEventually(() => {
+        expect(actualData).toEqual([
+          reportZestStatementComment(),
+          reportZestStatementLaunch(openerUrl),
+          ...clicked(3, 'open-popup'),
+          ...popupFound(5, 'windowHandle2'),
+          ...typed(7, 'popup-input', 'a', 'windowHandle2'),
+          ...clicked(9, 'popup-submit', 'windowHandle2'),
+          reportZestStatementClose(11, 'windowHandle2'),
+          switched(12, 'windowHandle1'),
+          ...clicked(13, 'main-click'),
+        ]);
+      });
     });
 
     test('Should not register a popup window again when it is reloaded', async () => {
@@ -2517,16 +2653,17 @@ function integrationTests(
       await pageLoaded(wd);
       await eventsProcessed(500);
       await submitInPopup('a');
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual([
-        reportZestStatementComment(),
-        reportZestStatementLaunch(openerUrl),
-        ...clicked(3, 'open-popup'),
-        ...popupFound(5, 'windowHandle2'),
-        ...typed(7, 'popup-input', 'a', 'windowHandle2'),
-        ...clicked(9, 'popup-submit', 'windowHandle2'),
-      ]);
+      await expectEventually(() => {
+        expect(actualData).toEqual([
+          reportZestStatementComment(),
+          reportZestStatementLaunch(openerUrl),
+          ...clicked(3, 'open-popup'),
+          ...popupFound(5, 'windowHandle2'),
+          ...typed(7, 'popup-input', 'a', 'windowHandle2'),
+          ...clicked(9, 'popup-submit', 'windowHandle2'),
+        ]);
+      });
     });
 
     test('Should start the popup window handles again in a new recording', async () => {
@@ -2543,16 +2680,17 @@ function integrationTests(
       await startOnOpener();
       await openPopup('open-popup');
       await submitInPopup('a');
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual([
-        reportZestStatementComment(),
-        reportZestStatementLaunch(openerUrl),
-        ...clicked(3, 'open-popup'),
-        ...popupFound(5, 'windowHandle2'),
-        ...typed(7, 'popup-input', 'a', 'windowHandle2'),
-        ...clicked(9, 'popup-submit', 'windowHandle2'),
-      ]);
+      await expectEventually(() => {
+        expect(actualData).toEqual([
+          reportZestStatementComment(),
+          reportZestStatementLaunch(openerUrl),
+          ...clicked(3, 'open-popup'),
+          ...popupFound(5, 'windowHandle2'),
+          ...typed(7, 'popup-input', 'a', 'windowHandle2'),
+          ...clicked(9, 'popup-submit', 'windowHandle2'),
+        ]);
+      });
     });
 
     test('Should record switching between popup windows and the main window', async () => {
@@ -2577,32 +2715,33 @@ function integrationTests(
       await eventsProcessed(500);
       await wd.switchTo().window(main);
       await wd.findElement(By.id('main-click')).click();
-      await eventsProcessed();
       // Then
-      expect(actualData).toEqual([
-        reportZestStatementComment(),
-        reportZestStatementLaunch(openerUrl),
-        ...clicked(3, 'open-popup'),
-        ...popupFound(5, 'windowHandle2'),
-        switched(7, 'windowHandle1'),
-        ...clicked(8, 'open-popup-2'),
-        ...popupFound(10, 'windowHandle3'),
-        switched(12, 'windowHandle2'),
-        ...typed(13, 'popup-input', 'a', 'windowHandle2'),
-        ...clicked(15, 'popup-submit', 'windowHandle2'),
-        switched(17, 'windowHandle1'),
-        ...clicked(18, 'main-click'),
-        switched(20, 'windowHandle3'),
-        ...typed(21, 'popup-input', 'b', 'windowHandle3'),
-        ...clicked(23, 'popup-submit', 'windowHandle3'),
-        switched(25, 'windowHandle2'),
-        ...clicked(26, 'popup-submit', 'windowHandle2'),
-        switched(28, 'windowHandle1'),
-        ...clicked(29, 'main-click'),
-      ]);
-      expect(await wd.findElement(By.id('result')).getText()).toBe(
-        'a;main;b;a;main;'
-      );
+      await expectEventually(async () => {
+        expect(actualData).toEqual([
+          reportZestStatementComment(),
+          reportZestStatementLaunch(openerUrl),
+          ...clicked(3, 'open-popup'),
+          ...popupFound(5, 'windowHandle2'),
+          switched(7, 'windowHandle1'),
+          ...clicked(8, 'open-popup-2'),
+          ...popupFound(10, 'windowHandle3'),
+          switched(12, 'windowHandle2'),
+          ...typed(13, 'popup-input', 'a', 'windowHandle2'),
+          ...clicked(15, 'popup-submit', 'windowHandle2'),
+          switched(17, 'windowHandle1'),
+          ...clicked(18, 'main-click'),
+          switched(20, 'windowHandle3'),
+          ...typed(21, 'popup-input', 'b', 'windowHandle3'),
+          ...clicked(23, 'popup-submit', 'windowHandle3'),
+          switched(25, 'windowHandle2'),
+          ...clicked(26, 'popup-submit', 'windowHandle2'),
+          switched(28, 'windowHandle1'),
+          ...clicked(29, 'main-click'),
+        ]);
+        expect(await wd.findElement(By.id('result')).getText()).toBe(
+          'a;main;b;a;main;'
+        );
+      });
     });
 
     async function stopAndReplay(

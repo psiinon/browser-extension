@@ -230,3 +230,68 @@ describe('stopping a recording', () => {
     });
   });
 });
+
+describe('typing the script name', () => {
+  function type(value: string): void {
+    const input = document.getElementById(
+      'script-name-input'
+    ) as HTMLInputElement;
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  }
+
+  const storedNames = (): unknown[] =>
+    mocks.storage.sync.set.mock.calls
+      .map((c) => c[0].zapscriptname)
+      .filter((n) => n !== undefined);
+
+  test('stores the last name typed, even if the writes are slow', async () => {
+    // The first write takes until the rest of the name has been typed
+    let release: () => void = () => {};
+    mocks.storage.sync.set.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+    );
+    type('n');
+    await flush();
+    type('na');
+    type('nam');
+    type('name');
+    await flush();
+    release();
+    await flush();
+
+    // One write at a time, the last one with the whole name
+    expect(storedNames()).toEqual(['n', 'name']);
+  });
+
+  test('saves the script once the name has been stored', async () => {
+    mocks.runtime.sendMessage.mockResolvedValue({
+      script: '{}',
+      title: 'script',
+      statementCount: 0,
+    });
+    let release: () => void = () => {};
+    mocks.storage.sync.set.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+    );
+    type('script');
+    (document.getElementById('save-script') as HTMLElement).click();
+    await flush();
+    expect(mocks.runtime.sendMessage).not.toHaveBeenCalledWith({
+      type: 'getZestScript',
+    });
+
+    release();
+    await flush();
+    await flush();
+    expect(mocks.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'getZestScript',
+    });
+  });
+});

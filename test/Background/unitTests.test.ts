@@ -503,9 +503,10 @@ describe('ZAP_REGISTER_POPUP handler', () => {
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
     });
-    await onMessageHandler({type: RESET_ZEST_SCRIPT}, {});
+    // The reset waits for the registration, as messages are handled in the order they arrive
+    const resetting = onMessageHandler({type: RESET_ZEST_SCRIPT}, {});
     release();
-    await registering;
+    await Promise.all([registering, resetting]);
 
     const next = await register(20, 'https://example.com/b');
 

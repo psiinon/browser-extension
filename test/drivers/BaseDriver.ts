@@ -59,10 +59,23 @@ abstract class BaseDriver {
     return `${baseUrl}script.html`;
   }
 
-  public async configureExtension(port: number): Promise<void> {
-    const wd = await this.getWebDriver();
+  /**
+   * Opens the options in a new tab, once they show the stored values: saving
+   * before that would store the values the page starts with (e.g. no API key).
+   */
+  private async openOptions(wd: WebDriver): Promise<void> {
     await wd.switchTo().newWindow('tab');
     await wd.get(await this.getOptionsURL());
+    const zapurl = await wd.findElement(By.id('zapurl'));
+    await wd.wait(
+      async () => (await zapurl.getAttribute('value')) !== '',
+      10000
+    );
+  }
+
+  public async configureExtension(port: number): Promise<void> {
+    const wd = await this.getWebDriver();
+    await this.openOptions(wd);
     const zapurl = await wd.findElement(By.id('zapurl'));
     await zapurl.clear();
     await zapurl.sendKeys(`http://localhost:${port}/`);
@@ -76,15 +89,13 @@ abstract class BaseDriver {
 
   public async setEnable(value: boolean): Promise<void> {
     const wd = await this.getWebDriver();
-    await wd.switchTo().newWindow('tab');
-    await wd.get(await this.getOptionsURL());
+    await this.openOptions(wd);
     await this.setEnableAndSave(wd, value);
   }
 
   public async setStatementDelay(value: number): Promise<void> {
     const wd = await this.getWebDriver();
-    await wd.switchTo().newWindow('tab');
-    await wd.get(await this.getOptionsURL());
+    await this.openOptions(wd);
     const input = await wd.findElement(By.id('statement-delay-input'));
     await input.clear();
     await input.sendKeys(String(value));

@@ -3,6 +3,11 @@ All notable changes to the recorder browser extension will be documented in this
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+### Fixed
+- Statements recorded one right after the other could be saved in the wrong order, mainly in Firefox.
+- The script name typed in the popup could be saved without its last characters, mainly in Firefox.
+
 ## 0.3.3 - 2026-12-15
 ### Fixed
 - The window the recording started in is no longer recorded as a popup window after it redirects.
