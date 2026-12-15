@@ -792,13 +792,9 @@ function integrationTests(
           shadow.sendKeys(4, 'cars', 'Audi'),
           shadow.scrollTo(5, 'check'),
           shadow.click(6, 'check'),
-          // The change, as in the document.
-          shadow.scrollTo(7, 'check'),
-          shadow.sendKeys(8, 'check', 'on'),
-          shadow.scrollTo(9, 'radio'),
-          shadow.click(10, 'radio'),
-          shadow.scrollTo(11, 'radio'),
-          shadow.sendKeys(12, 'radio', 'on'),
+          // The change is replayed by the click, as in the document.
+          shadow.scrollTo(7, 'radio'),
+          shadow.click(8, 'radio'),
         ]);
         expect(await wd.getTitle()).toBe('changed:Audi:true:true');
       });
@@ -2094,8 +2090,175 @@ function integrationTests(
         ),
         reportZestStatementScrollTo(3, 'visibleButton'),
         reportZestStatementClick(4, 'visibleButton'),
-        reportZestStatementScrollTo(5, 'visibleCheckBox'),
-        reportZestStatementSendKeys(6, 'visibleCheckBox', 'on', 'id'),
+      ]);
+    });
+  });
+
+  test('Should record click on label of invisible custom radio', async () => {
+    // Given / When
+    await driver.toggleRecording();
+    const wd = await driver.getWebDriver();
+    await wd.get(`http://localhost:${_HTTPPORT}/webpages/customRadio.html`);
+    await recordingStarted(wd);
+    await wd.findElement(By.id('tripOneway')).click();
+    // Then
+    expect(await wd.findElement(By.id('tripOneway')).isSelected()).toBe(true);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/customRadio.html'
+        ),
+        reportZestStatementScrollTo(
+          3,
+          'label[for="tripOneway"]',
+          'cssSelector'
+        ),
+        reportZestStatementClick(4, 'label[for="tripOneway"]', 'cssSelector'),
+      ]);
+    });
+  });
+
+  test('Should record single click on label of invisible custom radio', async () => {
+    // Given / When
+    await driver.toggleRecording();
+    const wd = await driver.getWebDriver();
+    await wd.get(`http://localhost:${_HTTPPORT}/webpages/customRadio.html`);
+    await recordingStarted(wd);
+    await wd.findElement(By.css('label[for="tripOneway"]')).click();
+    // Then
+    expect(await wd.findElement(By.id('tripOneway')).isSelected()).toBe(true);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/customRadio.html'
+        ),
+        reportZestStatementScrollTo(
+          3,
+          'label[for="tripOneway"]',
+          'cssSelector'
+        ),
+        reportZestStatementClick(4, 'label[for="tripOneway"]', 'cssSelector'),
+      ]);
+    });
+  });
+
+  test('Should record single click on label of checkbox', async () => {
+    // Given / When
+    await driver.toggleRecording();
+    const wd = await driver.getWebDriver();
+    await wd.get(`http://localhost:${_HTTPPORT}/webpages/formControls.html`);
+    await recordingStarted(wd);
+    await wd.findElement(By.css('label[for="terms"]')).click();
+    // Then
+    expect(await wd.findElement(By.id('terms')).isSelected()).toBe(true);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/formControls.html'
+        ),
+        reportZestStatementScrollTo(3, 'label[for="terms"]', 'cssSelector'),
+        reportZestStatementClick(4, 'label[for="terms"]', 'cssSelector'),
+      ]);
+    });
+  });
+
+  test('Should record click on checkbox without send keys', async () => {
+    // Given / When
+    await driver.toggleRecording();
+    const wd = await driver.getWebDriver();
+    await wd.get(`http://localhost:${_HTTPPORT}/webpages/formControls.html`);
+    await recordingStarted(wd);
+    await wd.findElement(By.id('terms')).click();
+    // Then
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/formControls.html'
+        ),
+        reportZestStatementScrollTo(
+          3,
+          "//input[@id=//label[text()='Accept terms']/@for]",
+          'xpath'
+        ),
+        reportZestStatementClick(
+          4,
+          "//input[@id=//label[text()='Accept terms']/@for]",
+          'xpath'
+        ),
+      ]);
+    });
+  });
+
+  test('Should record single click on label of radio', async () => {
+    // Given / When
+    await driver.toggleRecording();
+    const wd = await driver.getWebDriver();
+    await wd.get(`http://localhost:${_HTTPPORT}/webpages/formControls.html`);
+    await recordingStarted(wd);
+    await wd.findElement(By.css('label[for="large"]')).click();
+    // Then
+    expect(await wd.findElement(By.id('large')).isSelected()).toBe(true);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/formControls.html'
+        ),
+        reportZestStatementScrollTo(3, 'label[for="large"]', 'cssSelector'),
+        reportZestStatementClick(4, 'label[for="large"]', 'cssSelector'),
+      ]);
+    });
+  });
+
+  test('Should record checkbox toggled with keyboard as click', async () => {
+    // Given / When
+    await driver.toggleRecording();
+    const wd = await driver.getWebDriver();
+    await wd.get(`http://localhost:${_HTTPPORT}/webpages/formControls.html`);
+    await recordingStarted(wd);
+    await wd.findElement(By.id('terms')).sendKeys(Key.SPACE);
+    // Then
+    expect(await wd.findElement(By.id('terms')).isSelected()).toBe(true);
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/formControls.html'
+        ),
+        reportZestStatementScrollTo(
+          3,
+          "//input[@id=//label[text()='Accept terms']/@for]",
+          'xpath'
+        ),
+        reportZestStatementClick(
+          4,
+          "//input[@id=//label[text()='Accept terms']/@for]",
+          'xpath'
+        ),
+      ]);
+    });
+  });
+
+  test('Should record option select on transparent select', async () => {
+    // Given / When
+    await driver.toggleRecording();
+    const wd = await driver.getWebDriver();
+    await wd.get(`http://localhost:${_HTTPPORT}/webpages/formControls.html`);
+    await recordingStarted(wd);
+    await wd.findElement(By.id('hiddenCars')).sendKeys('audi');
+    // Then
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/formControls.html'
+        ),
+        reportZestStatementScrollTo(3, 'hiddenCars'),
+        reportZestStatementSendKeys(4, 'hiddenCars', 'Audi'),
       ]);
     });
   });

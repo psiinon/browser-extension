@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Form Controls</title>
+  <style>
+    .custom-select { position: relative; display: inline-block; width: 200px; height: 30px; margin: 10px; }
+    .custom-select select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; z-index: 1; }
+    .custom-select-display { border: 1px solid #333; height: 100%; }
+  </style>
+</head>
+<body>
+  <div>
+    <input type="checkbox" id="terms"><label for="terms">Accept terms</label>
+  </div>
+  <div>
+    <input type="radio" name="size" id="small" value="small"><label for="small">Small</label>
+    <input type="radio" name="size" id="large" value="large"><label for="large">Large</label>
+  </div>
+  <div class="custom-select">
+    <select id="hiddenCars">
+      <option value="volvo">Volvo</option>
+      <option value="audi">Audi</option>
+    </select>
+    <div class="custom-select-display">Volvo</div>
+  </div>
+</body>
+</html>

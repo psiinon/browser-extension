@@ -7,9 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Added
 - Record actions on elements in open/closed shadow DOMs.
 
+### Changed
+- Clicks on a label are recorded once, not also as a click on its checkbox or radio button.
+- Changes to checkboxes and radio buttons are no longer recorded as sending keys, a click is recorded if one was not already, for example when toggled with the keyboard.
+- Labels are located by their `for` attribute, when they have no id.
+
 ### Fixed
 - Statements recorded one right after the other could be saved in the wrong order, mainly in Firefox.
 - The script name typed in the popup could be saved without its last characters, mainly in Firefox.
+- Clicks on custom styled checkboxes and radio buttons, whose input is transparent, are recorded as a click on their label.
+- Selecting an option in a custom styled dropdown, whose select is transparent, is recorded.
 
 ## 0.3.3 - 2026-12-15
 ### Fixed

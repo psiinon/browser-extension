@@ -117,6 +117,10 @@ class Recorder {
 
   pendingSyntheticClickTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // The last real click recorded, cleared once the current task ends, used to
+  // ignore the click a label forwards to its input.
+  lastRecordedClickTarget: Element | null = null;
+
   private focusedInput: {element: Element; value: string} | null = null;
 
   // Value of each input when it gained focus / was last recorded
@@ -215,12 +219,11 @@ class Recorder {
     params: {level: number; frame: number; element: Document | ShadowRoot},
     event: Event
   ): void {
+    if (this.isForwardedLabelClick(event)) return;
+    const clickTarget = this.getClickTarget(event);
     const handleLater = (): void => this.handleClick(params, event);
-    if (!this.shouldRecord(event.target as HTMLElement, event, handleLater)) {
-      return;
-    }
+    if (!this.shouldRecord(clickTarget, event, handleLater)) return;
     const {level, frame, element} = params;
-    const clickTarget = event.target as Element;
     this.handleFrameSwitches(level, frame);
     console.log(event, 'ZAP clicked');
 
@@ -243,25 +246,17 @@ class Recorder {
       // Defer recording: if the real click arrives before the timer fires the
       // site fired an extra click but didn't suppress the real one, so we
       // discard the synthetic and record the real click instead.
-      const elementLocator = getPath(event.target as HTMLElement, element);
       if (this.pendingSyntheticClickTimer !== null) {
         clearTimeout(this.pendingSyntheticClickTimer);
       }
+      // Locate it now, before the page handles the click and maybe changes it
+      const elementLocator = getPath(clickTarget, element);
       this.pendingSyntheticClickTarget = clickTarget;
       this.pendingSyntheticClickTimer = setTimeout(() => {
         // No real click arrived — site suppressed it; record the synthetic.
         this.pendingSyntheticClickTarget = null;
         this.pendingSyntheticClickTimer = null;
-        const waited = this.getWaited();
-        this.sendScrollToToZap(elementLocator, waited);
-        this.sendZestScriptToZAP(
-          new ZestStatementElementClick(
-            elementLocator,
-            waited,
-            this.windowHandle
-          ),
-          {sendCache: true, notify: true}
-        );
+        this.recordClick(clickTarget, element, elementLocator);
       }, 0);
       return;
     }
@@ -280,13 +275,84 @@ class Recorder {
       this.pendingSyntheticClickTimer = null;
     }
 
+    this.recordClick(clickTarget, element);
+  }
+
+  recordClick(
+    clickTarget: HTMLElement,
+    element: Document | ShadowRoot,
+    elementLocator: ElementLocator = getPath(clickTarget, element)
+  ): void {
+    this.lastRecordedClickTarget = clickTarget;
+    setTimeout(() => {
+      this.lastRecordedClickTarget = null;
+    }, 0);
     const waited = this.getWaited();
-    const elementLocator = getPath(event.target as HTMLElement, element);
     this.sendScrollToToZap(elementLocator, waited);
     this.sendZestScriptToZAP(
       new ZestStatementElementClick(elementLocator, waited, this.windowHandle),
       {sendCache: true, notify: true}
     );
+  }
+
+  // Clicking a label makes the browser dispatch another click on its control,
+  // which can have detail > 0, replaying the label click already does that.
+  isForwardedLabelClick(event: Event): boolean {
+    if (this.lastRecordedClickTarget === null) return false;
+    const {labels} = event.target as HTMLInputElement;
+    return Array.from(labels ?? []).some(
+      (l) => l === this.lastRecordedClickTarget
+    );
+  }
+
+  static isToggleInput(element: HTMLElement): element is HTMLInputElement {
+    if (element.tagName !== 'INPUT') return false;
+    const {type} = element as HTMLInputElement;
+    return type === 'checkbox' || type === 'radio';
+  }
+
+  // Custom-styled checkboxes and radios often hide the native input with
+  // opacity 0 on top of a styled element, so a real click lands on an input
+  // that is not visible. Use its visible label instead, clicking it toggles
+  // the input in the same way and it can be clicked when replaying.
+  // Programmatic clicks (detail 0) are not redirected, so they are still
+  // ignored.
+  getClickTarget(event: Event): HTMLElement {
+    const target = event.target as HTMLElement;
+    if ((event as MouseEvent).detail === 0) return target;
+    return this.getToggleClickTarget(target);
+  }
+
+  getToggleClickTarget(target: HTMLElement): HTMLElement {
+    if (!Recorder.isToggleInput(target) || this.isVisible(target)) {
+      return target;
+    }
+    const label = Array.from(target.labels ?? []).find((l) =>
+      this.isVisible(l)
+    );
+    return label ?? target;
+  }
+
+  // A checkbox or radio is replayed by clicking it, sending keys does not
+  // change it. If the click that caused the change was recorded (directly, on
+  // a label, or on an element whose script changed it) there is nothing to
+  // add, otherwise (e.g. toggled with the keyboard) record a click.
+  handleToggleChange(
+    params: {level: number; frame: number; element: Document | ShadowRoot},
+    input: HTMLInputElement,
+    event: Event
+  ): void {
+    if (
+      this.lastRecordedClickTarget !== null ||
+      this.pendingSyntheticClickTarget !== null
+    ) {
+      return;
+    }
+    const clickTarget = this.getToggleClickTarget(input);
+    if (!this.shouldRecord(clickTarget, event)) return;
+    const {level, frame, element} = params;
+    this.handleFrameSwitches(level, frame);
+    this.recordClick(clickTarget, element);
   }
 
   handleUserInteraction(event: Event): void {
@@ -335,7 +401,17 @@ class Recorder {
     params: {level: number; frame: number; element: Document | ShadowRoot},
     event: Event
   ): void {
-    if (!this.shouldRecord(event.target as HTMLElement, event)) return;
+    const changed = event.target as HTMLElement;
+    if (Recorder.isToggleInput(changed)) {
+      this.handleToggleChange(params, changed, event);
+      return;
+    }
+    // Custom-styled dropdowns often place a transparent native select over
+    // a styled element, the user still chooses the option on that select.
+    const allowTransparent = changed.tagName === 'SELECT';
+    if (!this.shouldRecord(changed, event, undefined, allowTransparent)) {
+      return;
+    }
     const {level, frame, element} = params;
     const waited: number = this.getWaited();
     this.handleFrameSwitches(level, frame);
@@ -768,13 +844,13 @@ class Recorder {
     });
   }
 
-  isVisible(el: HTMLElement): boolean {
+  isVisible(el: HTMLElement, allowTransparent = false): boolean {
     const style = window.getComputedStyle(el);
 
     if (
       style.display === 'none' ||
       style.visibility === 'hidden' ||
-      style.opacity === '0'
+      (!allowTransparent && style.opacity === '0')
     ) {
       return false;
     }
@@ -797,12 +873,14 @@ class Recorder {
 
   /**
    * Whether the event should be recorded, the handler is called later if the event was seen on a
-   * host and was not known if it originated on the host itself.
+   * host and was not known if it originated on the host itself. A transparent element (opacity 0)
+   * is recorded only if allowed.
    */
   shouldRecord(
     element: HTMLElement,
     event: Event,
-    handler?: () => void
+    handler?: () => void,
+    allowTransparent = false
   ): boolean {
     if (!this.active) return this.active;
     if (element.className === ZAP_FLOATING_DIV_ELEMENTS) return false;
@@ -814,7 +892,7 @@ class Recorder {
       this.deferredEvents.set(event, handler);
     }
     if (inside !== false) return false;
-    if (!this.isVisible(element)) return false;
+    if (!this.isVisible(element, allowTransparent)) return false;
     // The same event might reach several listeners (e.g. slotted content), record it once.
     if (this.handledEvents.has(event)) return false;
     this.handledEvents.add(event);
