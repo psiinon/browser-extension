@@ -40,6 +40,7 @@ const POPUP = 'https://example.com/popup?state=1';
 
 const savedState = {
   counter: 2,
+  main: 1,
   current: 'windowHandle2',
   popups: [[42, 'windowHandle2']],
   urls: [
@@ -151,6 +152,16 @@ describe('after a restart', () => {
     expect(statements[1].url).toBe('\\Qhttps://example.com/app\\E.*');
   });
 
+  test('the main window from before is not registered as a popup', async () => {
+    expect(
+      await background.message(
+        {type: 'zapRegisterPopup', url: 'https://example.com/other'},
+        {tab: {id: 1}}
+      )
+    ).toBe('windowHandle1');
+    expect(await summary(background)).toEqual([]);
+  });
+
   test('stores the updated window state', async () => {
     await background.message(
       {type: 'zapRegisterPopup', url: 'https://example.com/other'},
@@ -159,6 +170,7 @@ describe('after a restart', () => {
 
     expect(background.stored().zestWindowState).toEqual({
       counter: 3,
+      main: 1,
       current: 'windowHandle3',
       popups: [
         [42, 'windowHandle2'],
@@ -170,6 +182,31 @@ describe('after a restart', () => {
       ],
     });
   });
+});
+
+test('the window the recording started in is not registered as a popup', async () => {
+  const background = start({zestStatements: [], zestCurIndex: 1});
+  await background.message(
+    {
+      type: 'zestScript',
+      data: JSON.stringify({
+        elementType: 'ZestClientLaunch',
+        windowHandle: 'windowHandle1',
+        url: 'https://example.com/redirect',
+      }),
+    },
+    {tab: {id: 7, url: 'https://example.com/redirect'}}
+  );
+
+  // The page it redirected to still has an opener
+  expect(
+    await background.message(
+      {type: 'zapRegisterPopup', url: 'https://example.com/app'},
+      {tab: {id: 7}}
+    )
+  ).toBe('windowHandle1');
+  expect(await summary(background)).toEqual(['ZestClientLaunch windowHandle1']);
+  expect(background.stored().zestWindowState).toMatchObject({main: 7});
 });
 
 test('with no window state stored the defaults are used', async () => {

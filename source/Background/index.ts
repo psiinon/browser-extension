@@ -49,6 +49,8 @@ console.log('ZAP Service Worker 👋');
 
 let windowHandleCounter = 1;
 const popupTabHandles = new Map<number, string>();
+// The tab the recording started in, never a popup even if it has an opener
+let mainTabId: number | undefined;
 // The window the replay is in, undefined if it was closed
 let currentWindowHandle: string | undefined = DEFAULT_WINDOW_HANDLE;
 // The last URL of each window, to be able to switch back to it
@@ -75,6 +77,7 @@ function isRegisterPopupMessage(
 // Kept with the script, so that it is not lost if the background is restarted
 interface WindowState {
   counter: number;
+  main: number | null;
   current: string | null;
   popups: [number, string][];
   urls: [string, string][];
@@ -82,6 +85,7 @@ interface WindowState {
 
 const DEFAULT_WINDOW_STATE: WindowState = {
   counter: 1,
+  main: null,
   current: DEFAULT_WINDOW_HANDLE,
   popups: [],
   urls: [],
@@ -106,6 +110,7 @@ if (isSeparateProfile()) {
 function resetWindowState(): void {
   windowHandleCounter = 1;
   popupTabHandles.clear();
+  mainTabId = undefined;
   currentWindowHandle = DEFAULT_WINDOW_HANDLE;
   windowHandleUrls.clear();
 }
@@ -113,6 +118,7 @@ function resetWindowState(): void {
 function getWindowState(): WindowState {
   return {
     counter: windowHandleCounter,
+    main: mainTabId ?? null,
     current: currentWindowHandle ?? null,
     popups: Array.from(popupTabHandles.entries()),
     urls: Array.from(windowHandleUrls.entries()),
@@ -122,6 +128,7 @@ function getWindowState(): WindowState {
 function restoreWindowState(state: WindowState): void {
   resetWindowState();
   windowHandleCounter = state.counter;
+  mainTabId = state.main ?? undefined;
   currentWindowHandle = state.current ?? undefined;
   state.popups.forEach(([tabId, handle]) => popupTabHandles.set(tabId, handle));
   state.urls.forEach(([handle, url]) => windowHandleUrls.set(handle, url));
@@ -428,6 +435,12 @@ async function handleMessage(
 
     case ZEST_SCRIPT:
       await inOrder(async () => {
+        if (
+          sender.tab?.id !== undefined &&
+          JSON.parse(request.data).elementType === ZEST_CLIENT_LAUNCH
+        ) {
+          mainTabId = sender.tab.id;
+        }
         addWithSwitch(
           withTabWindowHandle(request.data, sender.tab?.id),
           zapkey,
@@ -516,6 +529,10 @@ async function onMessageHandler(
       const cached = popupTabHandles.get(tabId);
       if (cached !== undefined) {
         return cached;
+      }
+      // A later page of the window the recording started in, e.g. a redirect
+      if (tabId === mainTabId) {
+        return DEFAULT_WINDOW_HANDLE;
       }
       windowHandleCounter += 1;
       const handle = `windowHandle${windowHandleCounter}`;

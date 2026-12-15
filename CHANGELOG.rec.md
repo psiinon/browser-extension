@@ -3,6 +3,10 @@ All notable changes to the recorder browser extension will be documented in this
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+### Fixed
+- The window the recording started in is no longer recorded as a popup window after it redirects.
+
 ## 0.3.2 - 2026-12-14
 ### Added
 - Record interactions in popup windows, with their own window handle, and replay them in the Script Viewer.

@@ -2324,6 +2324,34 @@ function integrationTests(
       ]);
     });
 
+    test('Should keep the main window handle when the window the recording started in redirects', async () => {
+      // Given
+      const wd = await driver.getWebDriver();
+      await wd.get(openerUrl);
+      await pageLoaded(wd);
+      const mainHandle = await wd.getWindowHandle();
+      const popupHandle = await openPopup('open-popup');
+      // A popup window can't have tabs
+      await wd.switchTo().window(mainHandle);
+      await driver.toggleRecording();
+      await wd.switchTo().window(popupHandle);
+      const redirectUrl = `http://localhost:${_HTTPPORT}/webpages/popupRedirect.html`;
+      // When
+      await wd.get(redirectUrl);
+      await wd.wait(until.urlContains('popupWindow.html'), 10000);
+      await pageLoaded(wd);
+      await eventsProcessed(500);
+      await submitInPopup('a');
+      await eventsProcessed();
+      // Then
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(redirectUrl),
+        ...typed(3, 'popup-input', 'a', 'windowHandle1'),
+        ...clicked(5, 'popup-submit'),
+      ]);
+    });
+
     test('Should record clearing and synthetic clicks in a popup window with its handle', async () => {
       // Given
       const wd = await driver.getWebDriver();
