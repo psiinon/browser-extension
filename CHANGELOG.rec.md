@@ -4,6 +4,9 @@ All notable changes to the recorder browser extension will be documented in this
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
+### Added
+- Record actions on elements in open/closed shadow DOMs.
+
 ### Fixed
 - Statements recorded one right after the other could be saved in the wrong order, mainly in Firefox.
 - The script name typed in the popup could be saved without its last characters, mainly in Firefox.

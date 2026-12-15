@@ -1,0 +1,98 @@
+<html>
+    <head>
+        <style>
+          body { margin: 0; }
+          .host, x-item { display: block; width: 200px; }
+        </style>
+    </head>
+    <body>
+        <div id="app"></div>
+        <script>
+          // case=repeated: custom elements with no id or class, each with a button, 30px high.
+          // case=sameid: two hosts with the same ids in their roots, an input and a button, 30px
+          //              high each.
+          // case=rerender: the content of the root is replaced on the first click, the host on the
+          //                second, the button fills the host.
+          // case=delegates: a host that delegates the focus, with a label and an input, 30px high
+          //                 each.
+          // mode: the mode of the shadow roots.
+          const params = new URLSearchParams(window.location.search);
+          const mode = params.get('mode') || 'open';
+          const app = document.getElementById('app');
+          const style = '<style>* { margin: 0; padding: 0; box-sizing: border-box; } '
+            + 'span, input, button { display: block; width: 200px; height: 30px; }</style>';
+
+          function addHost(id, init = {mode}) {
+            const host = document.createElement('div');
+            host.id = id;
+            host.className = 'host';
+            app.appendChild(host);
+            return host.attachShadow(init);
+          }
+
+          const testCase = params.get('case');
+          if (testCase === 'repeated') {
+            customElements.define('x-item', class extends HTMLElement {
+              constructor() {
+                super();
+                const root = this.attachShadow({mode});
+                root.innerHTML = style + '<button id="button">Item</button>';
+                root.getElementById('button').addEventListener('click', () => {
+                  document.title = 'clicked:' + Array.from(app.children).indexOf(this);
+                });
+              }
+            });
+            app.innerHTML = '<x-item></x-item><x-item></x-item><x-item></x-item>';
+          } else if (testCase === 'sameid') {
+            const roots = ['host0', 'host1'].map((id) => {
+              const root = addHost(id);
+              root.innerHTML = style + '<input id="field"><button id="button">Click me</button>';
+              return root;
+            });
+            roots.forEach((root, i) => {
+              root.getElementById('button').addEventListener('click', () => {
+                document.title = `clicked:host${i}:`
+                  + roots.map((r) => r.getElementById('field').value).join(',');
+              });
+            });
+          } else if (testCase === 'rerender') {
+            let clicks = 0;
+            const render = (root) => {
+              root.innerHTML = style + '<button id="button">Click me</button>';
+              root.getElementById('button').addEventListener('click', onClick);
+            };
+            const onClick = () => {
+              clicks += 1;
+              document.title = 'clicked:' + clicks;
+              if (clicks === 1) {
+                // A framework re-rendering the content of the root.
+                setTimeout(() => {
+                  render(root);
+                  document.title = 'rendered:' + clicks;
+                }, 100);
+              } else if (clicks === 2) {
+                // A new host, its root attached once it is in the document.
+                setTimeout(() => {
+                  const host = document.createElement('div');
+                  host.id = 'host0';
+                  host.className = 'host';
+                  document.getElementById('host0').replaceWith(host);
+                  setTimeout(() => {
+                    render(host.attachShadow({mode}));
+                    document.title = 'replaced:' + clicks;
+                  }, 100);
+                }, 100);
+              }
+            };
+            const root = addHost('host0');
+            render(root);
+          } else if (testCase === 'delegates') {
+            const root = addHost('host0', {mode, delegatesFocus: true});
+            root.innerHTML = style + '<span id="label">Label</span><input id="field">';
+            root.getElementById('field').addEventListener('change', (event) => {
+              document.title = 'changed:' + event.target.value;
+            });
+          }
+        </script>
+    </body>
+</html>

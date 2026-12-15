@@ -206,7 +206,8 @@ function reportZestStatement(
   value: string | undefined = undefined,
   statementType = 'id',
   wait = 5000,
-  windowHandle = 'windowHandle1'
+  windowHandle = 'windowHandle1',
+  shadowPath: string[] = []
 ): object {
   const data = {
     action: {action: 'reportZestStatement'},
@@ -220,6 +221,7 @@ function reportZestStatement(
         enabled: true,
         elementType,
         value,
+        ...(shadowPath.length > 0 && {shadowPath}),
       },
       apikey: 'not set',
     },
@@ -235,7 +237,8 @@ export function reportZestStatementScrollTo(
   element: string,
   statementType = 'id',
   wait = 5000,
-  windowHandle = 'windowHandle1'
+  windowHandle = 'windowHandle1',
+  shadowPath: string[] = []
 ): object {
   return reportZestStatement(
     index,
@@ -244,7 +247,8 @@ export function reportZestStatementScrollTo(
     undefined,
     statementType,
     wait,
-    windowHandle
+    windowHandle,
+    shadowPath
   );
 }
 
@@ -253,7 +257,8 @@ export function reportZestStatementClick(
   element: string,
   statementType = 'id',
   wait = 5000,
-  windowHandle = 'windowHandle1'
+  windowHandle = 'windowHandle1',
+  shadowPath: string[] = []
 ): object {
   return reportZestStatement(
     index,
@@ -262,7 +267,8 @@ export function reportZestStatementClick(
     undefined,
     statementType,
     wait,
-    windowHandle
+    windowHandle,
+    shadowPath
   );
 }
 
@@ -293,7 +299,8 @@ export function reportZestStatementSubmit(
   element: string,
   statementType = 'id',
   wait = 5000,
-  windowHandle = 'windowHandle1'
+  windowHandle = 'windowHandle1',
+  shadowPath: string[] = []
 ): object {
   return reportZestStatement(
     index,
@@ -302,7 +309,8 @@ export function reportZestStatementSubmit(
     undefined,
     statementType,
     wait,
-    windowHandle
+    windowHandle,
+    shadowPath
   );
 }
 
@@ -312,7 +320,8 @@ export function reportZestStatementSendKeys(
   value: string,
   statementType = 'id',
   wait = 5000,
-  windowHandle = 'windowHandle1'
+  windowHandle = 'windowHandle1',
+  shadowPath: string[] = []
 ): object {
   return reportZestStatement(
     index,
@@ -321,7 +330,8 @@ export function reportZestStatementSendKeys(
     value,
     statementType,
     wait,
-    windowHandle
+    windowHandle,
+    shadowPath
   );
 }
 
@@ -340,7 +350,7 @@ export function reportZestStatementSwitchToFrame(
         windowHandle,
         frameIndex,
         frameName,
-        parent: false,
+        parent: frameIndex === -1,
         index,
         enabled: true,
         elementType: 'ZestClientSwitchToFrame',

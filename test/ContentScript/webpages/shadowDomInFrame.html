@@ -1,0 +1,24 @@
+<html>
+    <head>
+        <style>
+          body { margin: 0; }
+          #top { display: block; width: 200px; }
+        </style>
+    </head>
+    <body>
+        <iframe id="frame" style="width: 300px; height: 200px; border: 0;"></iframe>
+        <div id="top"></div>
+        <script>
+          // modes: the modes of the nested roots in the frame, closed by default.
+          const params = new URLSearchParams(window.location.search);
+          document.getElementById('frame').src = 'shadowDom.html?modes=' + (params.get('modes') || 'closed');
+          // A closed root in the top document, its button fills the host.
+          const root = document.getElementById('top').attachShadow({mode: 'closed'});
+          root.innerHTML = '<style>button { display: block; width: 200px; height: 30px; margin: 0; }</style>'
+            + '<button id="button">Top</button>';
+          root.getElementById('button').addEventListener('click', () => {
+            document.title = 'clicked:top';
+          });
+        </script>
+    </body>
+</html>
