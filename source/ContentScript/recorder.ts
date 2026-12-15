@@ -108,6 +108,8 @@ class Recorder {
     return Browser.runtime.sendMessage({
       type: ZEST_SCRIPT,
       data: zestStatement.toJSON(),
+      // To be ordered with the closes of the popups
+      time: Date.now(),
     });
   }
 

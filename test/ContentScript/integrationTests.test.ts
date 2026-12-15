@@ -2256,13 +2256,27 @@ function integrationTests(
       );
     }
 
-    async function openPopup(buttonId: string): Promise<string> {
+    // The page can be loaded before the recording started in it
+    async function recordingStarted(): Promise<void> {
+      const wd = await driver.getWebDriver();
+      await pageLoaded(wd);
+      await wd.wait(until.elementLocated(By.id('ZapfloatingDiv')), 10000);
+    }
+
+    async function openPopup(
+      buttonId: string,
+      recording = true
+    ): Promise<string> {
       const wd = await driver.getWebDriver();
       const known = await wd.getAllWindowHandles();
       await wd.findElement(By.id(buttonId)).click();
       const handle = await switchToNewWindow(wd, known);
-      // Gives the popup time to be registered
-      await eventsProcessed(500);
+      if (recording) {
+        // Only starts once the popup has been registered
+        await recordingStarted();
+      } else {
+        await eventsProcessed(500);
+      }
       return handle;
     }
 
@@ -2276,7 +2290,7 @@ function integrationTests(
       await driver.toggleRecording();
       const wd = await driver.getWebDriver();
       await wd.get(openerUrl);
-      await pageLoaded(wd);
+      await recordingStarted();
       return wd.getWindowHandle();
     }
 
@@ -2304,7 +2318,7 @@ function integrationTests(
       await wd.get(openerUrl);
       await pageLoaded(wd);
       const mainHandle = await wd.getWindowHandle();
-      const popupHandle = await openPopup('open-popup');
+      const popupHandle = await openPopup('open-popup', false);
       const popupUrl = await wd.getCurrentUrl();
       // A popup window can't have tabs
       await wd.switchTo().window(mainHandle);
@@ -2312,13 +2326,40 @@ function integrationTests(
       await wd.switchTo().window(popupHandle);
       // When
       await wd.navigate().refresh();
-      await pageLoaded(wd);
+      await recordingStarted();
       await submitInPopup('a');
       await eventsProcessed();
       // Then
       expect(actualData).toEqual([
         reportZestStatementComment(),
         reportZestStatementLaunch(popupUrl),
+        ...typed(3, 'popup-input', 'a', 'windowHandle1'),
+        ...clicked(5, 'popup-submit'),
+      ]);
+    });
+
+    test('Should keep the main window handle when the window the recording started in redirects', async () => {
+      // Given
+      const wd = await driver.getWebDriver();
+      await wd.get(openerUrl);
+      await pageLoaded(wd);
+      const mainHandle = await wd.getWindowHandle();
+      const popupHandle = await openPopup('open-popup', false);
+      // A popup window can't have tabs
+      await wd.switchTo().window(mainHandle);
+      await driver.toggleRecording();
+      await wd.switchTo().window(popupHandle);
+      const redirectUrl = `http://localhost:${_HTTPPORT}/webpages/popupRedirect.html`;
+      // When
+      await wd.get(redirectUrl);
+      await wd.wait(until.urlContains('popupWindow.html'), 10000);
+      await recordingStarted();
+      await submitInPopup('a');
+      await eventsProcessed();
+      // Then
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(redirectUrl),
         ...typed(3, 'popup-input', 'a', 'windowHandle1'),
         ...clicked(5, 'popup-submit'),
       ]);
@@ -2398,6 +2439,58 @@ function integrationTests(
       await wd.close();
       await wd.switchTo().window(main);
       await eventsProcessed(500);
+      await wd.findElement(By.id('main-click')).click();
+      await eventsProcessed();
+      // Then
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(openerUrl),
+        ...clicked(3, 'open-popup'),
+        ...popupFound(5, 'windowHandle2'),
+        ...typed(7, 'popup-input', 'a', 'windowHandle2'),
+        ...clicked(9, 'popup-submit', 'windowHandle2'),
+        reportZestStatementClose(11, 'windowHandle2'),
+        switched(12, 'windowHandle1'),
+        ...clicked(13, 'main-click'),
+      ]);
+    });
+
+    test('Should record closing a popup window from the main one', async () => {
+      // Given
+      const wd = await driver.getWebDriver();
+      const main = await startOnOpener();
+      await openPopup('open-popup');
+      await submitInPopup('a');
+      await eventsProcessed(500);
+      // When
+      await wd.switchTo().window(main);
+      await wd.findElement(By.id('close-popup')).click();
+      await eventsProcessed();
+      // Then
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(openerUrl),
+        ...clicked(3, 'open-popup'),
+        ...popupFound(5, 'windowHandle2'),
+        ...typed(7, 'popup-input', 'a', 'windowHandle2'),
+        ...clicked(9, 'popup-submit', 'windowHandle2'),
+        switched(11, 'windowHandle1'),
+        ...clicked(12, 'close-popup'),
+        switched(14, 'windowHandle2'),
+        reportZestStatementClose(15, 'windowHandle2'),
+      ]);
+    });
+
+    test('Should record closing a popup window before a click in the main one right after', async () => {
+      // Given
+      const wd = await driver.getWebDriver();
+      const main = await startOnOpener();
+      await openPopup('open-popup');
+      await submitInPopup('a');
+      await eventsProcessed(500);
+      // When
+      await wd.close();
+      await wd.switchTo().window(main);
       await wd.findElement(By.id('main-click')).click();
       await eventsProcessed();
       // Then
@@ -2580,6 +2673,32 @@ function integrationTests(
       },
       120000
     );
+
+    test('Should replay closing a popup window from the main one', async () => {
+      // Given
+      const wd = await driver.getWebDriver();
+      const main = await startOnOpener();
+      await openPopup('open-popup');
+      await submitInPopup('a');
+      await eventsProcessed(500);
+      await wd.switchTo().window(main);
+      await wd.findElement(By.id('close-popup')).click();
+      await eventsProcessed();
+      // When
+      const {rows, result} = await stopAndReplay('tab');
+      // Then
+      expect(states(rows)).toEqual([
+        'skipped', // Comment
+        ...Array(12).fill('ok'),
+        'ok', // Switch to the popup, closed by the main window
+        'ok', // Close the popup
+        'ok', // Switch back to the main window
+        'skipped', // Close the main window
+      ]);
+      expect(result).toBe('a;');
+      // The script view and the main window
+      expect(await wd.getAllWindowHandles()).toHaveLength(2);
+    }, 120000);
 
     test('Should replay switching between popup windows and the main window', async () => {
       // Given

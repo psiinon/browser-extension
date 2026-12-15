@@ -928,6 +928,29 @@ describe('popup windows', () => {
     expect(await result).toBe(true);
   });
 
+  test('switching to a popup that was closed to close it is fine', async () => {
+    // E.g. closed by a click in the main window
+    mocks.tabs.remove.mockRejectedValue(new Error('No tab with id'));
+    mocks.tabs.get.mockImplementation((id) =>
+      id === POPUP_ID && messagesOfType('replayStatement').length > 1
+        ? Promise.reject(new Error('No tab'))
+        : Promise.resolve({status: 'complete'})
+    );
+    const player = new ScriptPlayer('tab');
+    const {result, states} = run(player, [
+      launch,
+      findPopup,
+      click2,
+      click,
+      findPopup,
+      close2,
+    ]);
+
+    expect(await result).toBe(true);
+    expect(states).toContainEqual([4, 'ok', undefined]);
+    expect(states).toContainEqual([5, 'ok', undefined]);
+  });
+
   test('a popup that closes itself while acting is fine', async () => {
     mocks.tabs.sendMessage.mockImplementation((id, message) => {
       if (id === POPUP_ID && message.type === 'replayStatement') {

@@ -49,6 +49,13 @@ console.log('ZAP Service Worker 👋');
 
 let windowHandleCounter = 1;
 const popupTabHandles = new Map<number, string>();
+// The tab the recording started in, never a popup even if it has an opener
+let mainTabId: number | undefined;
+// The popups whose tabs were removed but whose close is not yet recorded, with
+// when they were removed
+const closingPopupTabs = new Map<number, number>();
+// The popups whose close was recorded, a statement from them is too late
+const closedWindowHandles = new Set<string>();
 // The window the replay is in, undefined if it was closed
 let currentWindowHandle: string | undefined = DEFAULT_WINDOW_HANDLE;
 // The last URL of each window, to be able to switch back to it
@@ -75,15 +82,19 @@ function isRegisterPopupMessage(
 // Kept with the script, so that it is not lost if the background is restarted
 interface WindowState {
   counter: number;
+  main: number | null;
   current: string | null;
   popups: [number, string][];
+  closing: [number, number][];
   urls: [string, string][];
 }
 
 const DEFAULT_WINDOW_STATE: WindowState = {
   counter: 1,
+  main: null,
   current: DEFAULT_WINDOW_HANDLE,
   popups: [],
+  closing: [],
   urls: [],
 };
 
@@ -106,6 +117,9 @@ if (isSeparateProfile()) {
 function resetWindowState(): void {
   windowHandleCounter = 1;
   popupTabHandles.clear();
+  closingPopupTabs.clear();
+  closedWindowHandles.clear();
+  mainTabId = undefined;
   currentWindowHandle = DEFAULT_WINDOW_HANDLE;
   windowHandleUrls.clear();
 }
@@ -113,8 +127,10 @@ function resetWindowState(): void {
 function getWindowState(): WindowState {
   return {
     counter: windowHandleCounter,
+    main: mainTabId ?? null,
     current: currentWindowHandle ?? null,
     popups: Array.from(popupTabHandles.entries()),
+    closing: Array.from(closingPopupTabs.entries()),
     urls: Array.from(windowHandleUrls.entries()),
   };
 }
@@ -122,8 +138,20 @@ function getWindowState(): WindowState {
 function restoreWindowState(state: WindowState): void {
   resetWindowState();
   windowHandleCounter = state.counter;
+  mainTabId = state.main ?? undefined;
   currentWindowHandle = state.current ?? undefined;
   state.popups.forEach(([tabId, handle]) => popupTabHandles.set(tabId, handle));
+  (state.closing ?? []).forEach(([tabId, removedAt]) => {
+    if (popupTabHandles.has(tabId)) {
+      closingPopupTabs.set(tabId, removedAt);
+    }
+  });
+  // The popups no longer registered are the ones closed, as handles are not
+  // reused
+  for (let i = 2; i <= windowHandleCounter; i += 1) {
+    closedWindowHandles.add(`windowHandle${i}`);
+  }
+  popupTabHandles.forEach((handle) => closedWindowHandles.delete(handle));
   state.urls.forEach(([handle, url]) => windowHandleUrls.set(handle, url));
 }
 
@@ -373,6 +401,46 @@ function addWithSwitch(
   return data;
 }
 
+/**
+ * Records the close of the popup in the given tab, if not already recorded.
+ * Must be called in order.
+ */
+function recordPopupClose(tabId: number, zapkey: string, zapurl: string): void {
+  closingPopupTabs.delete(tabId);
+  const handle = popupTabHandles.get(tabId);
+  if (handle === undefined) {
+    return;
+  }
+  popupTabHandles.delete(tabId);
+  closedWindowHandles.add(handle);
+  const stmt = new ZestStatementWindowClose(0, handle);
+  // ZAP closes the window it is in, so it might need to switch to it first
+  addWithSwitch(stmt.toJSON(), zapkey, zapurl);
+  currentWindowHandle = undefined;
+  windowHandleUrls.delete(handle);
+}
+
+/**
+ * Records the closes still waiting for the statements of their popups, except
+ * the one of the given tab, as a statement from another window means that the
+ * user already moved on from them. Must be called in order.
+ * @param time when the statement was sent, if known, to keep the ones sent
+ * before a popup was removed (e.g. a click that closed it) before its close.
+ */
+function recordPopupClosesBefore(
+  zapkey: string,
+  zapurl: string,
+  tabId?: number,
+  time?: number
+): void {
+  Array.from(closingPopupTabs.entries())
+    .filter(
+      ([closing, removedAt]) =>
+        closing !== tabId && (time === undefined || removedAt < time)
+    )
+    .forEach(([closing]) => recordPopupClose(closing, zapkey, zapurl));
+}
+
 async function handleMessage(
   request: MessageEvent,
   zapurl: string,
@@ -428,12 +496,29 @@ async function handleMessage(
 
     case ZEST_SCRIPT:
       await inOrder(async () => {
-        addWithSwitch(
-          withTabWindowHandle(request.data, sender.tab?.id),
+        if (
+          sender.tab?.id !== undefined &&
+          JSON.parse(request.data).elementType === ZEST_CLIENT_LAUNCH
+        ) {
+          mainTabId = sender.tab.id;
+        }
+        const {time} = request as unknown as {time?: unknown};
+        recordPopupClosesBefore(
           zapkey,
           zapurl,
-          sender.tab?.url
+          sender.tab?.id,
+          typeof time === 'number' ? time : undefined
         );
+        const statement = withTabWindowHandle(request.data, sender.tab?.id);
+        const {windowHandle} = JSON.parse(statement);
+        if (closedWindowHandles.has(windowHandle)) {
+          // Arrived after the close of its popup, which would have to be
+          // switched to again
+          console.log(`ZAP ignoring statement of closed ${windowHandle}`);
+          await storeScript();
+          return;
+        }
+        addWithSwitch(statement, zapkey, zapurl, sender.tab?.url);
         await storeScript();
       });
       break;
@@ -466,6 +551,7 @@ async function handleMessage(
     case STOP_RECORDING:
       await inOrder(async () => {
         if (zestScript.getZestStatementCount() > 0) {
+          recordPopupClosesBefore(zapkey, zapurl);
           const {zapclosewindowhandle} = await Browser.storage.sync.get({
             zapclosewindowhandle: false,
           });
@@ -516,6 +602,10 @@ async function onMessageHandler(
       const cached = popupTabHandles.get(tabId);
       if (cached !== undefined) {
         return cached;
+      }
+      // A later page of the window the recording started in, e.g. a redirect
+      if (tabId === mainTabId) {
+        return DEFAULT_WINDOW_HANDLE;
       }
       windowHandleCounter += 1;
       const handle = `windowHandle${windowHandleCounter}`;
@@ -588,38 +678,105 @@ function cookieChangeHandler(
 
 Browser.runtime.onMessage.addListener(onMessageHandler);
 
-Browser.tabs.onRemoved.addListener(async (tabId) => {
-  await restorePromise;
-  const handle = popupTabHandles.get(tabId);
-  if (!handle) return;
-
-  const generation = popupGeneration;
-  await sleep(POPUP_CLOSE_DELAY_MS);
-  if (generation !== popupGeneration) {
-    return;
-  }
-  const items = await Browser.storage.sync.get({
+function getZapSettings(): Promise<Record<string, unknown>> {
+  return Browser.storage.sync.get({
     zapurl: 'http://zap/',
     zapkey: 'not set',
   });
+}
+
+/**
+ * Records the close of the popup in the given tab once it had time to send its
+ * last statements, unless recorded before.
+ */
+async function schedulePopupClose(
+  tabId: number,
+  removedAt: number,
+  items: Record<string, unknown>
+): Promise<void> {
+  const generation = popupGeneration;
+  await sleep(Math.max(0, removedAt + POPUP_CLOSE_DELAY_MS - Date.now()));
+  if (generation !== popupGeneration) {
+    return;
+  }
   await inOrder(async () => {
-    // Kept until now, for the statements the popup sent before closing
-    if (popupTabHandles.get(tabId) !== handle) {
+    // Kept until now, for the statements the popup sent before closing, unless
+    // already recorded because of a statement from another window
+    if (!closingPopupTabs.has(tabId)) {
       return;
     }
-    popupTabHandles.delete(tabId);
-    const stmt = new ZestStatementWindowClose(0, handle);
-    // ZAP closes the window it is in, so it might need to switch to it first
-    addWithSwitch(
-      stmt.toJSON(),
-      items.zapkey as string,
-      items.zapurl as string
-    );
-    currentWindowHandle = undefined;
-    windowHandleUrls.delete(handle);
+    recordPopupClose(tabId, items.zapkey as string, items.zapurl as string);
     await storeScript();
   });
+}
+
+/**
+ * Marks the popup in the given tab as closing, stored so that its close is not
+ * lost if the background is restarted while waiting to record it.
+ * @returns when it was removed, undefined if not a popup (any more).
+ */
+function markPopupClosing(tabId: number): Promise<number | undefined> {
+  return inOrder(async () => {
+    if (!popupTabHandles.has(tabId) || closingPopupTabs.has(tabId)) {
+      return undefined;
+    }
+    const removedAt = Date.now();
+    closingPopupTabs.set(tabId, removedAt);
+    await storeScript();
+    return removedAt;
+  });
+}
+
+Browser.tabs.onRemoved.addListener(async (tabId) => {
+  await restorePromise;
+  if (!popupTabHandles.has(tabId)) return;
+  // As the statements wait for these before being queued, so that the ones
+  // sent before the popup closed are recorded before its close
+  const items = await getZapSettings();
+  const removedAt = await markPopupClosing(tabId);
+  if (removedAt !== undefined) {
+    await schedulePopupClose(tabId, removedAt, items);
+  }
 });
+
+/**
+ * Resumes the closes that were waiting when the background was stopped, and
+ * closes the popups whose tabs were removed while it was not running.
+ */
+async function resumePopupCloses(): Promise<void> {
+  const generation = popupGeneration;
+  const items = await getZapSettings();
+  const pending = Array.from(closingPopupTabs.entries()).map(
+    ([tabId, removedAt]) => schedulePopupClose(tabId, removedAt, items)
+  );
+  const gone = await Promise.all(
+    Array.from(popupTabHandles.keys())
+      .filter((tabId) => !closingPopupTabs.has(tabId))
+      .map((tabId) =>
+        Browser.tabs.get(tabId).then(
+          () => undefined,
+          () => tabId
+        )
+      )
+  );
+  if (generation !== popupGeneration) {
+    return;
+  }
+  for (const tabId of gone) {
+    if (tabId !== undefined) {
+      // eslint-disable-next-line no-await-in-loop
+      const removedAt = await markPopupClosing(tabId);
+      if (removedAt !== undefined) {
+        pending.push(schedulePopupClose(tabId, removedAt, items));
+      }
+    }
+  }
+  await Promise.all(pending);
+}
+
+restorePromise
+  .then(resumePopupCloses)
+  .catch((e) => console.log('ZAP could not resume the popup closes', e));
 
 if (IS_FULL_EXTENSION) {
   Browser.action.onClicked.addListener((_tab: Browser.Tabs.Tab) => {

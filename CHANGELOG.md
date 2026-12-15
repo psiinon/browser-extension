@@ -3,6 +3,13 @@ All notable changes to the full browser extension will be documented in this fil
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+### Fixed
+- The window the recording started in is no longer recorded as a popup window after it redirects.
+- Closing a popup window is recorded before what is done right after in another window.
+- The close of a popup window is no longer lost if the extension's background is restarted while recording it.
+- Replaying, in the Script Viewer, the close of a popup window that the main window had already closed.
+
 ## 0.3.2 - 2026-12-14
 ### Added
 - Record interactions in popup windows, with their own window handle, and replay them in the Script Viewer.
