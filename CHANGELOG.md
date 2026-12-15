@@ -3,7 +3,7 @@ All notable changes to the full browser extension will be documented in this fil
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## Unreleased
+## 0.3.3 - 2026-12-15
 ### Fixed
 - The window the recording started in is no longer recorded as a popup window after it redirects.
 - Closing a popup window is recorded before what is done right after in another window.
