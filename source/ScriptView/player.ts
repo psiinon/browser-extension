@@ -420,9 +420,13 @@ class ScriptPlayer {
     );
   }
 
+  /**
+   * @param next the statement run after this one, if any.
+   */
   private async runStatement(
     statement: RawStatement,
-    display: ReplayDisplay
+    display: ReplayDisplay,
+    next?: RawStatement
   ): Promise<void> {
     this.checkNotStopped();
     switch (statement.elementType) {
@@ -445,6 +449,14 @@ class ScriptPlayer {
         if (mapped !== undefined) {
           // Switching back to a window found before
           if (!(await ScriptPlayer.tabExists(mapped))) {
+            if (
+              next?.elementType === ZEST_CLIENT_WINDOW_CLOSE &&
+              handleOf(next) === handleOf(statement)
+            ) {
+              // Only switched to, to close it, but it was already closed, e.g.
+              // by the main window
+              return;
+            }
             throw new Error(
               t('script.error.noWindow', {handle: handleOf(statement)})
             );
@@ -557,7 +569,7 @@ class ScriptPlayer {
           }
           first = false;
           // eslint-disable-next-line no-await-in-loop
-          await this.runStatement(statement, display);
+          await this.runStatement(statement, display, statements[i + 1]);
           onState(i, 'ok');
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);

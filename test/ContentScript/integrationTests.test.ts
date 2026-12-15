@@ -2455,6 +2455,58 @@ function integrationTests(
       ]);
     });
 
+    test('Should record closing a popup window from the main one', async () => {
+      // Given
+      const wd = await driver.getWebDriver();
+      const main = await startOnOpener();
+      await openPopup('open-popup');
+      await submitInPopup('a');
+      await eventsProcessed(500);
+      // When
+      await wd.switchTo().window(main);
+      await wd.findElement(By.id('close-popup')).click();
+      await eventsProcessed();
+      // Then
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(openerUrl),
+        ...clicked(3, 'open-popup'),
+        ...popupFound(5, 'windowHandle2'),
+        ...typed(7, 'popup-input', 'a', 'windowHandle2'),
+        ...clicked(9, 'popup-submit', 'windowHandle2'),
+        switched(11, 'windowHandle1'),
+        ...clicked(12, 'close-popup'),
+        switched(14, 'windowHandle2'),
+        reportZestStatementClose(15, 'windowHandle2'),
+      ]);
+    });
+
+    test('Should record closing a popup window before a click in the main one right after', async () => {
+      // Given
+      const wd = await driver.getWebDriver();
+      const main = await startOnOpener();
+      await openPopup('open-popup');
+      await submitInPopup('a');
+      await eventsProcessed(500);
+      // When
+      await wd.close();
+      await wd.switchTo().window(main);
+      await wd.findElement(By.id('main-click')).click();
+      await eventsProcessed();
+      // Then
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(openerUrl),
+        ...clicked(3, 'open-popup'),
+        ...popupFound(5, 'windowHandle2'),
+        ...typed(7, 'popup-input', 'a', 'windowHandle2'),
+        ...clicked(9, 'popup-submit', 'windowHandle2'),
+        reportZestStatementClose(11, 'windowHandle2'),
+        switched(12, 'windowHandle1'),
+        ...clicked(13, 'main-click'),
+      ]);
+    });
+
     test('Should not register a popup window again when it is reloaded', async () => {
       // Given
       const wd = await driver.getWebDriver();
@@ -2621,6 +2673,32 @@ function integrationTests(
       },
       120000
     );
+
+    test('Should replay closing a popup window from the main one', async () => {
+      // Given
+      const wd = await driver.getWebDriver();
+      const main = await startOnOpener();
+      await openPopup('open-popup');
+      await submitInPopup('a');
+      await eventsProcessed(500);
+      await wd.switchTo().window(main);
+      await wd.findElement(By.id('close-popup')).click();
+      await eventsProcessed();
+      // When
+      const {rows, result} = await stopAndReplay('tab');
+      // Then
+      expect(states(rows)).toEqual([
+        'skipped', // Comment
+        ...Array(12).fill('ok'),
+        'ok', // Switch to the popup, closed by the main window
+        'ok', // Close the popup
+        'ok', // Switch back to the main window
+        'skipped', // Close the main window
+      ]);
+      expect(result).toBe('a;');
+      // The script view and the main window
+      expect(await wd.getAllWindowHandles()).toHaveLength(2);
+    }, 120000);
 
     test('Should replay switching between popup windows and the main window', async () => {
       // Given

@@ -78,6 +78,7 @@ const Browser = {
     },
   },
   tabs: {
+    get: jest.fn().mockResolvedValue({}),
     query: jest.fn(),
     sendMessage: jest.fn(),
     onCreated: {
