@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Custom Radio</title>
+  <style>
+    .form-check { position: relative; display: inline-block; padding-left: 30px; margin: 10px; }
+    .radio-custom { position: absolute; left: 0; top: 0; width: 20px; height: 20px; margin: 0; opacity: 0; z-index: 1; cursor: pointer; }
+    .radio-custom-dummy { position: absolute; left: 0; top: 0; width: 18px; height: 18px; border: 1px solid #333; border-radius: 50%; }
+    .radio-custom:checked + .radio-custom-dummy { background: #333; }
+  </style>
+</head>
+<body>
+  <div class="form-check">
+    <input class="form-check-input radio-custom" type="radio" name="trip-type" id="tripOneway" value="oneway"><span class="radio-custom-dummy"></span>
+    <label class="form-check-label" for="tripOneway">One Way</label>
+  </div>
+  <div class="form-check">
+    <input class="form-check-input radio-custom" type="radio" name="trip-type" id="tripTwoWay" value="round" checked="checked"><span class="radio-custom-dummy"></span>
+    <label class="form-check-label" for="tripTwoWay">Round trip</label>
+  </div>
+</body>
+</html>

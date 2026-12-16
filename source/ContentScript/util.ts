@@ -267,9 +267,21 @@ function getLocator(
     }
   }
 
+  const labelFor =
+    element.tagName === 'LABEL' ? (element as HTMLLabelElement).htmlFor : '';
+  const labelForSelector = labelFor
+    ? `label[for=${JSON.stringify(labelFor)}]`
+    : '';
+
   if (element.id) {
     path.type = 'id';
     path.element = element.id;
+  } else if (
+    labelForSelector &&
+    isElementPathUnique(labelForSelector, documentElement)
+  ) {
+    path.type = 'cssSelector';
+    path.element = labelForSelector;
   } else if (isUniqueClassName(element, documentElement)) {
     path.type = 'className';
     path.element = `${element.classList.item(0)}`;
