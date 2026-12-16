@@ -76,4 +76,11 @@ function toJsRegex(pattern: string): string {
   );
 }
 
-export {downloadJson, quoteRegex, sleep, toJsRegex};
+/** The element as shown to the user, marked if in shadow DOM. */
+function describeShadowElement(element: string, shadowPath: unknown): string {
+  return Array.isArray(shadowPath) && shadowPath.length > 0
+    ? `[Shadow DOM] ${element}`
+    : element;
+}
+
+export {describeShadowElement, downloadJson, quoteRegex, sleep, toJsRegex};

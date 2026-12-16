@@ -18,7 +18,7 @@
  * limitations under the License.
  */
 import * as http from 'http';
-import {By, Key, until} from 'selenium-webdriver';
+import {By, Key, until, WebDriver, WebElement} from 'selenium-webdriver';
 import {dir, DirectoryResult, setGracefulCleanup} from 'tmp-promise';
 import {HTTPPORT, JSONPORT, BROWSERNAME} from './constants';
 import {ZapServer} from './ZapServer';
@@ -449,6 +449,744 @@ function integrationTests(
         reportZestStatementScrollTo(3, 'click'),
         reportZestStatementClick(4, 'click'),
       ]);
+    });
+  });
+
+  /**
+   * Stops the recording and runs it in the Script View, in a new window or tab. Returns the state
+   * of the rows and the result read in the window of the replayed page.
+   */
+  async function replayRecording(
+    mode: string,
+    pageUrl: string,
+    readResult: (wd: WebDriver) => Promise<string>
+  ): Promise<{rows: string[]; result: string}> {
+    const wd = await driver.getWebDriver();
+    await driver.toggleRecording();
+    await eventsProcessed(500);
+    // So that the replay can only use the windows it opens
+    const recorded = await wd.getAllWindowHandles();
+    await wd.switchTo().newWindow('tab');
+    const scriptView = await wd.getWindowHandle();
+    for (const handle of recorded) {
+      await wd.switchTo().window(handle);
+      await wd.close();
+    }
+    await wd.switchTo().window(scriptView);
+    await wd.get(await driver.getScriptViewURL());
+    await wd.wait(
+      until.elementIsEnabled(wd.findElement(By.id('run-btn'))),
+      10000
+    );
+    await wd.findElement(By.css(`#run-mode option[value="${mode}"]`)).click();
+    await wd.findElement(By.id('run-btn')).click();
+    const rows = await replayFinished(wd);
+    let result = '';
+    for (const handle of await wd.getAllWindowHandles()) {
+      await wd.switchTo().window(handle);
+      if ((await wd.getCurrentUrl()) === pageUrl) {
+        result = await readResult(wd);
+      }
+    }
+    return {rows, result};
+  }
+
+  /** The state of the rows of the Script View. */
+  function states(rows: string[]): string[] {
+    return rows.map(
+      (row) =>
+        ['ok', 'skipped', 'failed'].find((s) => row.split(' ').includes(s)) ??
+        row
+    );
+  }
+
+  /** The statements of the elements with the given ids in the shadow path, or in the document. */
+  function inShadow(shadowPath: string[]): {
+    scrollTo(index: number, id: string): object;
+    click(index: number, id: string): object;
+    sendKeys(index: number, id: string, value: string): object;
+    submit(index: number, id: string): object;
+  } {
+    const inRoot = shadowPath.length > 0;
+    const type = inRoot ? 'cssSelector' : 'id';
+    const el = (id: string): string => (inRoot ? `#${id}` : id);
+    return {
+      scrollTo: (i, id) =>
+        reportZestStatementScrollTo(
+          i,
+          el(id),
+          type,
+          5000,
+          'windowHandle1',
+          shadowPath
+        ),
+      click: (i, id) =>
+        reportZestStatementClick(
+          i,
+          el(id),
+          type,
+          5000,
+          'windowHandle1',
+          shadowPath
+        ),
+      sendKeys: (i, id, value) =>
+        reportZestStatementSendKeys(
+          i,
+          el(id),
+          value,
+          type,
+          5000,
+          'windowHandle1',
+          shadowPath
+        ),
+      submit: (i, id) =>
+        reportZestStatementSubmit(
+          i,
+          el(id),
+          type,
+          5000,
+          'windowHandle1',
+          shadowPath
+        ),
+    };
+  }
+
+  /** Starts recording and opens the page, once the recorder is ready. */
+  async function recordPage(pageUrl: string): Promise<WebDriver> {
+    await driver.toggleRecording();
+    const wd = await driver.getWebDriver();
+    await wd.get(pageUrl);
+    await recordingStarted(wd);
+    return wd;
+  }
+
+  /** Expects the statements recorded after the launch of the page. */
+  async function expectRecorded(
+    pageUrl: string,
+    statements: object[]
+  ): Promise<void> {
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(pageUrl),
+        ...statements,
+      ]);
+    });
+  }
+
+  /** Waits for the host to have (at least) the given height, its roots are populated. */
+  async function hostWithHeight(
+    wd: WebDriver,
+    id: string,
+    height: number
+  ): Promise<WebElement> {
+    const host = await wd.wait(until.elementLocated(By.id(id)), 10000);
+    await wd.wait(async () => (await host.getRect()).height >= height, 10000);
+    return host;
+  }
+
+  // The interactions with the shadow DOM test pages, shared by the tests that record and replay
+  // them. The elements in closed roots are not reachable, the pointer or the keyboard is used.
+
+  /**
+   * Types in the input in the top half of a host and clicks the button in the bottom half of the
+   * same or another host.
+   */
+  async function typeAndClick(
+    wd: WebDriver,
+    inputHostId = 'host0',
+    buttonHostId = inputHostId
+  ): Promise<void> {
+    const inputHost = await hostWithHeight(wd, inputHostId, 60);
+    const buttonHost = await hostWithHeight(wd, buttonHostId, 60);
+    await wd
+      .actions()
+      .move({origin: inputHost, x: 0, y: -15})
+      .click()
+      .sendKeys('testinput')
+      .move({origin: buttonHost, x: 0, y: 15})
+      .click()
+      .perform();
+  }
+
+  /** Clicks the centre of the host. */
+  async function clickHost(wd: WebDriver, id: string): Promise<void> {
+    const host = await hostWithHeight(wd, id, 30);
+    await wd.actions().move({origin: host}).click().perform();
+  }
+
+  /** Selects an option, the select with the keyboard not to open its list, checks and radio. */
+  async function selectCheckAndRadio(wd: WebDriver): Promise<void> {
+    // The select, the checkbox and the radio, from top to bottom.
+    const host = await hostWithHeight(wd, 'host0', 90);
+    await wd
+      .actions()
+      .sendKeys(Key.TAB, 'Audi')
+      .move({origin: host, x: 0, y: 0})
+      .click()
+      .move({origin: host, x: 0, y: 30})
+      .click()
+      .perform();
+  }
+
+  /** Types in the first input, reached with the keyboard, and submits it with the return key. */
+  async function typeAndSubmit(wd: WebDriver): Promise<void> {
+    await hostWithHeight(wd, 'host0', 60);
+    await wd.actions().sendKeys(Key.TAB, 'testinput', Key.ENTER).perform();
+  }
+
+  /** Types in the form associated custom element and clicks the submit button of its form. */
+  async function typeInFaceAndSubmit(wd: WebDriver): Promise<void> {
+    await clickHost(wd, 'face');
+    await wd.actions().sendKeys('testinput').perform();
+    await wd.findElement(By.id('submit')).click();
+  }
+
+  /** Clicks the second of the repeated custom elements. */
+  async function clickSecondItem(wd: WebDriver): Promise<void> {
+    await wd.findElement(By.css('x-item:nth-of-type(2)')).click();
+  }
+
+  /** Clicks the host three times, its root re-rendered after the first and replaced after the second. */
+  async function clickRerendered(wd: WebDriver): Promise<void> {
+    await clickHost(wd, 'host0');
+    await wd.wait(until.titleIs('rendered:1'), 10000);
+    await clickHost(wd, 'host0');
+    await wd.wait(until.titleIs('replaced:2'), 10000);
+    await clickHost(wd, 'host0');
+  }
+
+  /** Clicks the label in the top half of the host that delegates the focus and types. */
+  async function clickLabelAndType(wd: WebDriver): Promise<void> {
+    const host = await hostWithHeight(wd, 'host0', 60);
+    await wd
+      .actions()
+      .move({origin: host, x: 0, y: -15})
+      .click()
+      .sendKeys('testinput', Key.TAB)
+      .perform();
+  }
+
+  /** Focuses the host that delegates the focus and types, keyboard only. */
+  async function focusHostAndType(wd: WebDriver): Promise<void> {
+    const host = await hostWithHeight(wd, 'host0', 60);
+    await wd.executeScript('arguments[0].focus()', host);
+    await wd.actions().sendKeys('testinput', Key.TAB).perform();
+  }
+
+  /** Types in the input of the root attached later, reached with the keyboard. */
+  async function typeInLateRoot(wd: WebDriver): Promise<void> {
+    await wd.wait(until.titleIs('attached'), 10000);
+    await wd.actions().sendKeys(Key.TAB, 'testinput', Key.TAB).perform();
+  }
+
+  /** Types in the slotted input and clicks the slotted button. */
+  async function typeInSlottedAndClick(wd: WebDriver): Promise<void> {
+    await wd.findElement(By.id('lightfield')).sendKeys('testinput');
+    await wd.findElement(By.id('light')).click();
+  }
+
+  /** Types and clicks in the roots in the frame, then clicks in the root of the top document. */
+  async function typeAndClickInFrameThenTop(wd: WebDriver): Promise<void> {
+    await wd.switchTo().frame(wd.findElement(By.id('frame')));
+    await typeAndClick(wd);
+    await wd.switchTo().defaultContent();
+    await clickHost(wd, 'top');
+  }
+
+  /** The titles of the document of the frame and of the top document. */
+  async function frameAndTopTitles(wd: WebDriver): Promise<string> {
+    await wd.switchTo().frame(wd.findElement(By.id('frame')));
+    const frameTitle = await wd.executeScript('return document.title');
+    await wd.switchTo().defaultContent();
+    return `${frameTitle}|${await wd.getTitle()}`;
+  }
+
+  describe('Should record elements in shadow DOM', () => {
+    const MODES = [
+      ['open'],
+      ['closed'],
+      ['open', 'open'],
+      ['closed', 'closed'],
+      ['open', 'closed'],
+      ['closed', 'open'],
+    ];
+    const CASES = [
+      {name: 'before load', query: ''},
+      {name: 'after load', query: '&delay=500'},
+      {
+        name: 'detached, added to the document later',
+        query: '&detached=true',
+      },
+    ];
+
+    MODES.forEach((modes) => {
+      CASES.forEach(({name, query}) => {
+        test(`${modes.join(' > ')} created ${name}`, async () => {
+          // Given
+          const shadow = inShadow(modes.map((_, i) => `#host${i}`));
+          const pageUrl = `http://localhost:${_HTTPPORT}/webpages/shadowDom.html?modes=${modes.join(',')}${query}`;
+          const wd = await recordPage(pageUrl);
+          // When
+          await typeAndClick(wd);
+          // Then
+          await expectRecorded(pageUrl, [
+            shadow.scrollTo(3, 'field'),
+            shadow.click(4, 'field'),
+            shadow.scrollTo(5, 'field'),
+            shadow.sendKeys(6, 'field', 'testinput'),
+            shadow.scrollTo(7, 'button'),
+            shadow.click(8, 'button'),
+          ]);
+          expect(await wd.getTitle()).toBe('clicked:testinput');
+        });
+      });
+    });
+  });
+
+  describe('Should record elements in declarative shadow DOM', () => {
+    [
+      {host: 'host0', name: 'open root', path: ['#host0']},
+      {host: 'host1', name: 'closed root', path: ['#host1']},
+      {host: 'host2', name: 'closed root added after load', path: ['#host2']},
+      {
+        host: 'host3',
+        name: 'closed root nested in open root',
+        path: ['#host3', '#inner'],
+      },
+    ].forEach(({host, name, path}) => {
+      test(name, async () => {
+        // Given
+        const shadow = inShadow(path);
+        const pageUrl = `http://localhost:${_HTTPPORT}/webpages/declarativeShadow.html`;
+        const wd = await recordPage(pageUrl);
+        // When
+        await clickHost(wd, host);
+        // Then
+        await expectRecorded(pageUrl, [
+          shadow.scrollTo(3, 'button'),
+          shadow.click(4, 'button'),
+        ]);
+        expect(await wd.getTitle()).toBe(`clicked:${host}`);
+      });
+    });
+  });
+
+  describe('Should record form controls in shadow DOM', () => {
+    const pageUrl = (testCase: string, mode: string): string =>
+      `http://localhost:${_HTTPPORT}/webpages/shadowDomControls.html?case=${testCase}&mode=${mode}`;
+
+    // In the document (none) the same statements are expected, with other locators.
+    ['none', 'open', 'closed'].forEach((mode) => {
+      const shadow = inShadow(mode === 'none' ? [] : ['#host0']);
+
+      test(`select, checkbox and radio (${mode})`, async () => {
+        // Given
+        const url = pageUrl('controls', mode);
+        const wd = await recordPage(url);
+        // When
+        await selectCheckAndRadio(wd);
+        // Then
+        await expectRecorded(url, [
+          shadow.scrollTo(3, 'cars'),
+          shadow.sendKeys(4, 'cars', 'Audi'),
+          shadow.scrollTo(5, 'check'),
+          shadow.click(6, 'check'),
+          // The change, as in the document.
+          shadow.scrollTo(7, 'check'),
+          shadow.sendKeys(8, 'check', 'on'),
+          shadow.scrollTo(9, 'radio'),
+          shadow.click(10, 'radio'),
+          shadow.scrollTo(11, 'radio'),
+          shadow.sendKeys(12, 'radio', 'on'),
+        ]);
+        expect(await wd.getTitle()).toBe('changed:Audi:true:true');
+      });
+
+      test(`form submitted with the return key (${mode})`, async () => {
+        // Given
+        const url = pageUrl('form', mode);
+        const wd = await recordPage(url);
+        // When
+        await typeAndSubmit(wd);
+        // Then: not the click on the submit button that the browser does
+        await expectRecorded(url, [
+          shadow.scrollTo(3, 'field'),
+          shadow.sendKeys(4, 'field', 'testinput'),
+          shadow.scrollTo(5, 'field'),
+          shadow.submit(6, 'field'),
+        ]);
+        expect(await wd.getTitle()).toBe('submitted:testinput');
+      });
+    });
+
+    ['open', 'closed'].forEach((mode) => {
+      test(`form associated custom element with ${mode} root`, async () => {
+        // Given
+        const shadow = inShadow(['#face']);
+        const url = pageUrl('face', mode);
+        const wd = await recordPage(url);
+        // When
+        await typeInFaceAndSubmit(wd);
+        // Then
+        await expectRecorded(url, [
+          shadow.scrollTo(3, 'field'),
+          shadow.click(4, 'field'),
+          shadow.scrollTo(5, 'field'),
+          shadow.sendKeys(6, 'field', 'testinput'),
+          reportZestStatementScrollTo(7, 'submit'),
+          reportZestStatementClick(8, 'submit'),
+        ]);
+        expect(await wd.getTitle()).toBe('submitted:testinput');
+      });
+    });
+  });
+
+  describe('Should record edge cases of shadow DOM', () => {
+    const casesUrl = (testCase: string, mode: string): string =>
+      `http://localhost:${_HTTPPORT}/webpages/shadowDomCases.html?case=${testCase}&mode=${mode}`;
+
+    test('records elements in a closed root in a frame', async () => {
+      // Given
+      const shadow = inShadow(['#host0']);
+      const pageUrl = `http://localhost:${_HTTPPORT}/webpages/shadowDomInFrame.html`;
+      const wd = await recordPage(pageUrl);
+      await wd.switchTo().frame(wd.findElement(By.id('frame')));
+      // When
+      await typeAndClick(wd);
+      // Then
+      await expectRecorded(pageUrl, [
+        reportZestStatementSwitchToFrame(3, 0, ''),
+        shadow.scrollTo(4, 'field'),
+        shadow.click(5, 'field'),
+        shadow.scrollTo(6, 'field'),
+        shadow.sendKeys(7, 'field', 'testinput'),
+        shadow.scrollTo(8, 'button'),
+        shadow.click(9, 'button'),
+      ]);
+      // The title of the frame's document, not of the top one.
+      expect(await wd.executeScript('return document.title')).toBe(
+        'clicked:testinput'
+      );
+    });
+
+    test('records elements in nested roots in a frame and then in a root of the top document', async () => {
+      // Given
+      const inFrame = inShadow(['#host0', '#host1']);
+      const inTop = inShadow(['#top']);
+      const pageUrl = `http://localhost:${_HTTPPORT}/webpages/shadowDomInFrame.html?modes=open,closed`;
+      const wd = await recordPage(pageUrl);
+      // When
+      await typeAndClickInFrameThenTop(wd);
+      // Then
+      await expectRecorded(pageUrl, [
+        reportZestStatementSwitchToFrame(3, 0, ''),
+        inFrame.scrollTo(4, 'field'),
+        inFrame.click(5, 'field'),
+        inFrame.scrollTo(6, 'field'),
+        inFrame.sendKeys(7, 'field', 'testinput'),
+        inFrame.scrollTo(8, 'button'),
+        inFrame.click(9, 'button'),
+        reportZestStatementSwitchToFrame(10, -1, ''),
+        inTop.scrollTo(11, 'button'),
+        inTop.click(12, 'button'),
+      ]);
+      expect(await frameAndTopTitles(wd)).toBe('clicked:testinput|clicked:top');
+    });
+
+    ['open', 'closed'].forEach((mode) => {
+      test(`keys typed in ${mode} root attached later are recorded`, async () => {
+        // Given
+        const shadow = inShadow(['#host0']);
+        const pageUrl = `http://localhost:${_HTTPPORT}/webpages/shadowDomEdgeCases.html?case=late&mode=${mode}`;
+        const wd = await recordPage(pageUrl);
+        // When: reached with the keyboard, no click to find the root
+        await typeInLateRoot(wd);
+        // Then
+        await expectRecorded(pageUrl, [
+          shadow.scrollTo(3, 'field'),
+          shadow.sendKeys(4, 'field', 'testinput'),
+        ]);
+        expect(await wd.getTitle()).toBe('changed:testinput');
+      });
+    });
+
+    test('selects only the top level elements of a shadow root with :not(* > *)', async () => {
+      // Given
+      const wd = await driver.getWebDriver();
+      await wd.get(
+        `http://localhost:${_HTTPPORT}/webpages/shadowDomEdgeCases.html`
+      );
+      await pageLoaded(wd);
+      // When
+      const result = await wd.executeScript(`
+        const root = document.createElement('div').attachShadow({mode: 'open'});
+        root.innerHTML = '<div><div></div></div><p><span></span></p>';
+        const tops = Array.from(root.querySelectorAll(':not(* > *)'));
+        return tops.length === root.children.length
+          && tops.every((el, i) => el === root.children[i]);
+      `);
+      // Then
+      expect(result).toBe(true);
+    });
+
+    ['open', 'closed'].forEach((mode) => {
+      test(`click on slotted content in ${mode} root is recorded once`, async () => {
+        // Given
+        const pageUrl = `http://localhost:${_HTTPPORT}/webpages/shadowDomEdgeCases.html?case=slotted&mode=${mode}`;
+        const wd = await recordPage(pageUrl);
+        // When
+        await wd.findElement(By.id('light')).click();
+        // Then
+        await expectRecorded(pageUrl, [
+          reportZestStatementScrollTo(3, 'light'),
+          reportZestStatementClick(4, 'light'),
+        ]);
+        expect(await wd.getTitle()).toBe('clicked');
+      });
+
+      test(`keys typed in slotted input in ${mode} root are recorded once, in the document`, async () => {
+        // Given
+        const pageUrl = `http://localhost:${_HTTPPORT}/webpages/shadowDomEdgeCases.html?case=slotted&mode=${mode}`;
+        const wd = await recordPage(pageUrl);
+        // When
+        await typeInSlottedAndClick(wd);
+        // Then
+        await expectRecorded(pageUrl, [
+          reportZestStatementScrollTo(3, 'lightfield'),
+          reportZestStatementSendKeys(4, 'lightfield', 'testinput'),
+          reportZestStatementScrollTo(5, 'light'),
+          reportZestStatementClick(6, 'light'),
+        ]);
+      });
+
+      test(`click on host with ${mode} root is recorded`, async () => {
+        // Given
+        const pageUrl = `http://localhost:${_HTTPPORT}/webpages/shadowDomEdgeCases.html?case=host&mode=${mode}`;
+        const wd = await recordPage(pageUrl);
+        // When
+        // The centre of the host is not covered by the content of the root.
+        await wd.findElement(By.id('host0')).click();
+        // Then
+        await expectRecorded(pageUrl, [
+          reportZestStatementScrollTo(3, 'host0'),
+          reportZestStatementClick(4, 'host0'),
+        ]);
+        expect(await wd.getTitle()).toBe('host-clicked');
+      });
+
+      test(`click in ${mode} root of repeated custom elements with no id`, async () => {
+        // Given
+        const pageUrl = casesUrl('repeated', mode);
+        const wd = await recordPage(pageUrl);
+        // When
+        await clickSecondItem(wd);
+        // Then: the shortest selector that finds it
+        const hostSelector = 'x-item:nth-of-type(2)';
+        const shadow = inShadow([hostSelector]);
+        await expectRecorded(pageUrl, [
+          shadow.scrollTo(3, 'button'),
+          shadow.click(4, 'button'),
+        ]);
+        expect(await wd.getTitle()).toBe('clicked:1');
+        // The selector finds the host clicked, not the first one.
+        expect(
+          await wd.executeScript(
+            'return document.querySelector(arguments[0]) === arguments[1]',
+            hostSelector,
+            await wd.findElement(By.css('x-item:nth-of-type(2)'))
+          )
+        ).toBe(true);
+      });
+
+      test(`elements with the same id in different ${mode} roots`, async () => {
+        // Given
+        const host0 = inShadow(['#host0']);
+        const host1 = inShadow(['#host1']);
+        const pageUrl = casesUrl('sameid', mode);
+        const wd = await recordPage(pageUrl);
+        // When: typed in the second root, clicked in the first
+        await typeAndClick(wd, 'host1', 'host0');
+        // Then
+        await expectRecorded(pageUrl, [
+          host1.scrollTo(3, 'field'),
+          host1.click(4, 'field'),
+          host1.scrollTo(5, 'field'),
+          host1.sendKeys(6, 'field', 'testinput'),
+          host0.scrollTo(7, 'button'),
+          host0.click(8, 'button'),
+        ]);
+        expect(await wd.getTitle()).toBe('clicked:host0:,testinput');
+      });
+
+      test(`clicks in ${mode} root re-rendered and with the host replaced`, async () => {
+        // Given
+        const shadow = inShadow(['#host0']);
+        const pageUrl = casesUrl('rerender', mode);
+        const wd = await recordPage(pageUrl);
+        // When
+        await clickRerendered(wd);
+        // Then
+        await expectRecorded(pageUrl, [
+          shadow.scrollTo(3, 'button'),
+          shadow.click(4, 'button'),
+          shadow.scrollTo(5, 'button'),
+          shadow.click(6, 'button'),
+          shadow.scrollTo(7, 'button'),
+          shadow.click(8, 'button'),
+        ]);
+        expect(await wd.getTitle()).toBe('clicked:3');
+      });
+
+      test(`keys typed after click on ${mode} root that delegates the focus`, async () => {
+        // Given
+        const shadow = inShadow(['#host0']);
+        const pageUrl = casesUrl('delegates', mode);
+        const wd = await recordPage(pageUrl);
+        // When: the label, not focusable, is the top half of the host, the input the bottom
+        await clickLabelAndType(wd);
+        // Then
+        await expectRecorded(pageUrl, [
+          shadow.scrollTo(3, 'label'),
+          shadow.click(4, 'label'),
+          shadow.scrollTo(5, 'field'),
+          shadow.sendKeys(6, 'field', 'testinput'),
+        ]);
+        expect(await wd.getTitle()).toBe('changed:testinput');
+      });
+
+      test(`keys typed after focus of the host of ${mode} root that delegates the focus`, async () => {
+        // Given
+        const shadow = inShadow(['#host0']);
+        const pageUrl = casesUrl('delegates', mode);
+        const wd = await recordPage(pageUrl);
+        // When: keyboard only
+        await focusHostAndType(wd);
+        // Then
+        await expectRecorded(pageUrl, [
+          shadow.scrollTo(3, 'field'),
+          shadow.sendKeys(4, 'field', 'testinput'),
+        ]);
+        expect(await wd.getTitle()).toBe('changed:testinput');
+      });
+    });
+  });
+
+  describe('Should replay shadow DOM recordings', () => {
+    const url = (page: string, query = ''): string =>
+      `http://localhost:${_HTTPPORT}/webpages/${page}${query && `?${query}`}`;
+    const title = (wd: WebDriver): Promise<string> => wd.getTitle();
+    const MODES = ['open', 'closed'];
+
+    const REPLAYS: {
+      name: string;
+      pageUrl: string;
+      act: (wd: WebDriver) => Promise<void>;
+      result: string;
+      read?: (wd: WebDriver) => Promise<string>;
+    }[] = [
+      ...['open,closed', 'closed,open'].map((modes) => ({
+        name: `nested ${modes.replace(',', ' > ')} roots`,
+        pageUrl: url('shadowDom.html', `modes=${modes}`),
+        act: (wd: WebDriver): Promise<void> => typeAndClick(wd),
+        result: 'clicked:testinput',
+      })),
+      {
+        name: 'nested declarative roots',
+        pageUrl: url('declarativeShadow.html'),
+        act: (wd: WebDriver): Promise<void> => clickHost(wd, 'host3'),
+        result: 'clicked:host3',
+      },
+      // In the document (none) as the reference.
+      ...['none', ...MODES].map((mode) => ({
+        name: `select, checkbox and radio (${mode})`,
+        pageUrl: url('shadowDomControls.html', `case=controls&mode=${mode}`),
+        act: selectCheckAndRadio,
+        result: 'changed:Audi:true:true',
+      })),
+      ...MODES.flatMap((mode) => [
+        {
+          name: `form submitted with the return key in ${mode} root`,
+          pageUrl: url('shadowDomControls.html', `case=form&mode=${mode}`),
+          act: typeAndSubmit,
+          result: 'submitted:testinput',
+        },
+        {
+          name: `form associated custom element with ${mode} root`,
+          pageUrl: url('shadowDomControls.html', `case=face&mode=${mode}`),
+          act: typeInFaceAndSubmit,
+          result: 'submitted:testinput',
+        },
+        {
+          name: `${mode} root of repeated custom elements with no id`,
+          pageUrl: url('shadowDomCases.html', `case=repeated&mode=${mode}`),
+          act: clickSecondItem,
+          result: 'clicked:1',
+        },
+        {
+          name: `elements with the same id in different ${mode} roots`,
+          pageUrl: url('shadowDomCases.html', `case=sameid&mode=${mode}`),
+          act: (wd: WebDriver): Promise<void> =>
+            typeAndClick(wd, 'host1', 'host0'),
+          result: 'clicked:host0:,testinput',
+        },
+        {
+          name: `${mode} root re-rendered and with the host replaced`,
+          pageUrl: url('shadowDomCases.html', `case=rerender&mode=${mode}`),
+          act: clickRerendered,
+          result: 'clicked:3',
+        },
+        {
+          name: `${mode} root that delegates the focus`,
+          pageUrl: url('shadowDomCases.html', `case=delegates&mode=${mode}`),
+          act: focusHostAndType,
+          result: 'changed:testinput',
+        },
+        {
+          name: `${mode} root attached later`,
+          pageUrl: url('shadowDomEdgeCases.html', `case=late&mode=${mode}`),
+          act: typeInLateRoot,
+          result: 'changed:testinput',
+        },
+        {
+          name: `slotted content in ${mode} root`,
+          pageUrl: url('shadowDomEdgeCases.html', `case=slotted&mode=${mode}`),
+          act: typeInSlottedAndClick,
+          result: 'clicked:testinput',
+          read: async (wd: WebDriver): Promise<string> =>
+            `${await wd.getTitle()}:${await wd
+              .findElement(By.id('lightfield'))
+              .getAttribute('value')}`,
+        },
+      ]),
+      {
+        name: 'nested roots in a frame and then a root of the top document',
+        pageUrl: url('shadowDomInFrame.html', 'modes=open,closed'),
+        act: typeAndClickInFrameThenTop,
+        result: 'clicked:testinput|clicked:top',
+        read: frameAndTopTitles,
+      },
+    ];
+
+    REPLAYS.forEach(({name, pageUrl, act, result, read = title}) => {
+      test(
+        name,
+        async () => {
+          // Given
+          const wd = await recordPage(pageUrl);
+          await act(wd);
+          await wd.switchTo().defaultContent();
+          await expectEventually(async () => {
+            expect(await read(wd)).toBe(result);
+          });
+          // When
+          const replay = await replayRecording('tab', pageUrl, read);
+          // Then
+          expect(states(replay.rows).filter((s) => s === 'failed')).toEqual([]);
+          expect(replay.result).toBe(result);
+        },
+        120000
+      );
     });
   });
 
@@ -2179,7 +2917,10 @@ function integrationTests(
             undefined,
             'child of transition',
             {
-              elementLocator: {type: 'id', element: 'btn-in-transition-parent'},
+              elementLocator: {
+                type: 'id',
+                element: 'btn-in-transition-parent',
+              },
               interactable: {visible: false, enabled: true, pointer: false},
             }
           ),
@@ -2329,7 +3070,10 @@ function integrationTests(
             undefined,
             'child of transition',
             {
-              elementLocator: {type: 'id', element: 'btn-in-transition-parent'},
+              elementLocator: {
+                type: 'id',
+                element: 'btn-in-transition-parent',
+              },
               interactable: {visible: true, enabled: true, pointer: false},
             }
           ),
@@ -2747,41 +3491,8 @@ function integrationTests(
     async function stopAndReplay(
       mode: string
     ): Promise<{rows: string[]; result: string}> {
-      const wd = await driver.getWebDriver();
-      await driver.toggleRecording();
-      await eventsProcessed(500);
-      // So that the replay can only use the windows it opens
-      const recorded = await wd.getAllWindowHandles();
-      await wd.switchTo().newWindow('tab');
-      const scriptView = await wd.getWindowHandle();
-      for (const handle of recorded) {
-        await wd.switchTo().window(handle);
-        await wd.close();
-      }
-      await wd.switchTo().window(scriptView);
-      await wd.get(await driver.getScriptViewURL());
-      await wd.wait(
-        until.elementIsEnabled(wd.findElement(By.id('run-btn'))),
-        10000
-      );
-      await wd.findElement(By.css(`#run-mode option[value="${mode}"]`)).click();
-      await wd.findElement(By.id('run-btn')).click();
-      const rows = await replayFinished(wd);
-      let result = '';
-      for (const handle of await wd.getAllWindowHandles()) {
-        await wd.switchTo().window(handle);
-        if ((await wd.getCurrentUrl()) === openerUrl) {
-          result = await wd.findElement(By.id('result')).getText();
-        }
-      }
-      return {rows, result};
-    }
-
-    function states(rows: string[]): string[] {
-      return rows.map(
-        (row) =>
-          ['ok', 'skipped', 'failed'].find((s) => row.split(' ').includes(s)) ??
-          row
+      return replayRecording(mode, openerUrl, (wd) =>
+        wd.findElement(By.id('result')).getText()
       );
     }
 

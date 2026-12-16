@@ -1,0 +1,78 @@
+<html>
+    <head>
+        <style>
+          body { margin: 0; }
+          #host0, #face { display: block; width: 200px; }
+        </style>
+    </head>
+    <body>
+        <div id="host0"></div>
+        <script>
+          // case=controls: a select, a checkbox and a radio (they rely on the change event, which is
+          //                not composed), 30px high each.
+          // case=form: a form with an input and a submit button.
+          // case=face: a form associated custom element, in a form of the document.
+          // mode: the mode of the shadow root, or none to have the elements in the document.
+          const params = new URLSearchParams(window.location.search);
+          const mode = params.get('mode') || 'open';
+          const host = document.getElementById('host0');
+          const style = '<style>* { margin: 0; padding: 0; box-sizing: border-box; } '
+            + 'select, input, button { display: block; width: 200px; height: 30px; }</style>';
+
+          function content(html) {
+            if (mode === 'none') {
+              host.innerHTML = html;
+              return document;
+            }
+            const root = host.attachShadow({mode});
+            root.innerHTML = style + html;
+            return root;
+          }
+
+          if (mode === 'none') {
+            document.head.insertAdjacentHTML('beforeend', style);
+          }
+
+          const testCase = params.get('case') || 'controls';
+          if (testCase === 'controls') {
+            const root = content('<select id="cars"><option>Volvo</option><option>Saab</option>'
+              + '<option>Audi</option></select>'
+              + '<input type="checkbox" id="check"><input type="radio" id="radio" name="radio">');
+            const [cars, check, radio] = ['cars', 'check', 'radio'].map((id) => root.getElementById(id));
+            [cars, check, radio].forEach((el) => el.addEventListener('change', () => {
+              document.title = `changed:${cars.value}:${check.checked}:${radio.checked}`;
+            }));
+          } else if (testCase === 'form') {
+            const root = content('<form id="form"><input id="field">'
+              + '<button id="submit" type="submit">Submit</button></form>');
+            root.getElementById('form').addEventListener('submit', (event) => {
+              event.preventDefault();
+              document.title = 'submitted:' + root.getElementById('field').value;
+            });
+          } else {
+            host.remove();
+            customElements.define('x-field', class extends HTMLElement {
+              static formAssociated = true;
+
+              constructor() {
+                super();
+                const internals = this.attachInternals();
+                const root = this.attachShadow({mode});
+                root.innerHTML = style + '<input id="field">';
+                root.getElementById('field').addEventListener('input', (event) => {
+                  internals.setFormValue(event.target.value);
+                });
+              }
+            });
+            document.body.insertAdjacentHTML('afterbegin', '<form id="form">'
+              + '<x-field id="face" name="q"></x-field>'
+              + '<button id="submit" type="submit">Submit</button></form>');
+            const form = document.getElementById('form');
+            form.addEventListener('submit', (event) => {
+              event.preventDefault();
+              document.title = 'submitted:' + new FormData(form).get('q');
+            });
+          }
+        </script>
+    </body>
+</html>
