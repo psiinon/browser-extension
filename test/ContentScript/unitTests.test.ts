@@ -509,6 +509,17 @@ test('should generate valid frame switch statement', () => {
   );
 });
 
+test('should generate frame switch statement by name', () => {
+  const zestStatementSwitchToFrame = new ZestStatementSwitchToFrame(
+    -1,
+    'testvalue'
+  );
+
+  expect(zestStatementSwitchToFrame.toJSON()).toBe(
+    '{"windowHandle":"windowHandle1","frameIndex":-1,"frameName":"testvalue","parent":false,"index":-1,"enabled":true,"elementType":"ZestClientSwitchToFrame"}'
+  );
+});
+
 test('should generate valid window handle statement', () => {
   const stmt = new ZestStatementWindowHandle(
     'windowHandle2',

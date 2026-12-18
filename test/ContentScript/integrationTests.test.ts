@@ -1898,7 +1898,29 @@ function integrationTests(
         reportZestStatementLaunch(
           'http://localhost:1801/webpages/interactions.html'
         ),
-        reportZestStatementSwitchToFrame(3, 0, ''),
+        reportZestStatementSwitchToFrame(3, -1, 'frame1'),
+        reportZestStatementScrollTo(4, 'test-btn'),
+        reportZestStatementClick(5, 'test-btn'),
+      ]);
+    });
+  });
+
+  test('Should record frame switches by index if the frame name is not unique', async () => {
+    // Given / When
+    await driver.toggleRecording();
+    const wd = await driver.getWebDriver();
+    await wd.get(`http://localhost:${_HTTPPORT}/webpages/frameNames.html`);
+    await recordingStarted(wd);
+    await wd.wait(until.ableToSwitchToFrame(1));
+    await wd.wait(until.elementLocated(By.id('test-btn'))).click();
+    // Then
+    await expectEventually(() => {
+      expect(actualData).toEqual([
+        reportZestStatementComment(),
+        reportZestStatementLaunch(
+          'http://localhost:1801/webpages/frameNames.html'
+        ),
+        reportZestStatementSwitchToFrame(3, 1, ''),
         reportZestStatementScrollTo(4, 'test-btn'),
         reportZestStatementClick(5, 'test-btn'),
       ]);
@@ -2002,7 +2024,7 @@ function integrationTests(
         reportZestStatementLaunch(
           `http://localhost:${_HTTPPORT}/webpages/crossOriginFrame.html`
         ),
-        reportZestStatementSwitchToFrame(3, 1, ''),
+        reportZestStatementSwitchToFrame(3, -1, 'frame1'),
         reportZestStatementScrollTo(4, 'test-btn'),
         reportZestStatementClick(5, 'test-btn'),
       ]);
@@ -2025,7 +2047,7 @@ function integrationTests(
         reportZestStatementLaunch(
           `http://localhost:${_HTTPPORT}/webpages/crossOriginFrameDelay.html`
         ),
-        reportZestStatementSwitchToFrame(3, 1, ''),
+        reportZestStatementSwitchToFrame(3, -1, 'frame1'),
         reportZestStatementScrollTo(4, 'test-btn'),
         reportZestStatementClick(5, 'test-btn'),
       ]);

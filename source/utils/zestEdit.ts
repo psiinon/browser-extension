@@ -177,9 +177,9 @@ const STATEMENT_TYPES: StatementTypeDef[] = [
     ],
     defaults: {
       windowHandle: DEFAULT_WINDOW_HANDLE,
-      frameIndex: 0,
+      frameIndex: -1,
       frameName: '',
-      parent: false,
+      parent: true,
     },
   },
   {
@@ -337,7 +337,11 @@ function applyFieldValues(
     errors.push(i18n.t('edit.error.shadowPathType'));
   }
   if (def.elementType === ZEST_CLIENT_SWITCH_TO_FRAME) {
-    result.parent = result.frameIndex === -1;
+    // Zest uses the index over the name, so only one can be set
+    if (result.frameName && result.frameIndex !== -1) {
+      errors.push(i18n.t('edit.error.frameIndexAndName'));
+    }
+    result.parent = result.frameIndex === -1 && !result.frameName;
   }
   return errors.length > 0 ? {errors} : {statement: result, errors};
 }

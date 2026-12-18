@@ -362,7 +362,7 @@ class ZestStatementSwitchToFrame extends ZestStatement {
       windowHandle: this.windowHandle,
       frameIndex: this.frameIndex,
       frameName: this.frameName,
-      parent: this.frameIndex === -1,
+      parent: this.frameIndex === -1 && this.frameName === '',
       index: this.index,
       enabled: true,
       elementType: this.elementType,

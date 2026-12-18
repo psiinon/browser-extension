@@ -205,8 +205,14 @@ class Recorder {
     } else {
       this.curLevel += 1;
       this.curFrame = frameIndex;
+      // Zest uses the index over the name, so the index is only set if there is no name
+      const frameName = this.nameOfFrame(frameIndex);
       this.sendZestScriptToZAP(
-        new ZestStatementSwitchToFrame(frameIndex, '', this.windowHandle),
+        new ZestStatementSwitchToFrame(
+          frameName === '' ? frameIndex : -1,
+          frameName,
+          this.windowHandle
+        ),
         {sendCache: true, notify: true}
       );
     }
@@ -635,6 +641,30 @@ class Recorder {
       }
     }
     return -1;
+  }
+
+  /** The name of the frame with the given index, if unique in its document, otherwise empty. */
+  nameOfFrame(frameIndex: number): string {
+    let element: Element | null;
+    try {
+      element = window.frames[frameIndex]?.frameElement ?? null;
+    } catch {
+      // Ignore cross-origin permission exceptions.
+      return '';
+    }
+    const name = element?.getAttribute('name') ?? '';
+    if (element == null || name === '') {
+      return '';
+    }
+    // Frames are switched to by the first with the name or id.
+    const unique = Array.from(
+      element.ownerDocument.querySelectorAll('frame, iframe')
+    ).every(
+      (frame) =>
+        frame === element ||
+        (frame.getAttribute('name') !== name && frame.id !== name)
+    );
+    return unique ? name : '';
   }
 
   /**
@@ -1222,7 +1252,8 @@ class Recorder {
       notifyMessage.message = stmt.browserType;
     } else if (stmt instanceof ZestStatementSwitchToFrame) {
       notifyMessage.title = 'Switch To Frame';
-      notifyMessage.message = stmt.frameIndex.toString();
+      notifyMessage.message =
+        stmt.frameName !== '' ? stmt.frameName : stmt.frameIndex.toString();
     }
 
     // wait for previous notification to be removed

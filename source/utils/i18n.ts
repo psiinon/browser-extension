@@ -155,7 +155,7 @@ i18n.use(LanguageDetector).init({
             keys: 'Keys',
             browser: 'Browser',
             url: 'URL',
-            frameIndex: 'Frame index (-1 for parent)',
+            frameIndex: 'Frame index (-1 for parent or name)',
             frameName: 'Frame name',
             sleep: 'Sleep (seconds)',
             milliseconds: 'Sleep (ms)',
@@ -170,6 +170,7 @@ i18n.use(LanguageDetector).init({
             badUrl: 'URL must be a valid http or https URL',
             shadowPathType:
               'A shadow path requires the cssSelector locator type',
+            frameIndexAndName: 'Frame index must be -1 if a frame name is set',
             notJson: 'The file is not valid JSON',
             notZest: 'The file is not a Zest script',
             unsupportedMetadata:

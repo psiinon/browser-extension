@@ -350,7 +350,7 @@ export function reportZestStatementSwitchToFrame(
         windowHandle,
         frameIndex,
         frameName,
-        parent: frameIndex === -1,
+        parent: frameIndex === -1 && frameName === '',
         index,
         enabled: true,
         elementType: 'ZestClientSwitchToFrame',
