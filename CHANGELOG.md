@@ -3,6 +3,10 @@ All notable changes to the full browser extension will be documented in this fil
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+### Changed
+- Frame switches are recorded with the frame's name, when it has a unique one, instead of its index.
+
 ## 0.3.4 - 2026-12-16
 ### Added
 - Record actions on elements in open/closed shadow DOMs.

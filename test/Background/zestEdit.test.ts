@@ -199,6 +199,26 @@ test('frame index -1 means parent', () => {
   expect(applyFieldValues(def, stmt, values).statement?.parent).toBe(true);
 });
 
+test('frame index and name cannot both be set', () => {
+  const def = typeDef('ZestClientSwitchToFrame');
+  const stmt = newStatement('ZestClientSwitchToFrame');
+  const values = toFieldValues(def, stmt);
+  values.frameIndex = '2';
+  values.frameName = 'frame1';
+  expect(applyFieldValues(def, stmt, values).errors).toEqual([
+    'Frame index must be -1 if a frame name is set',
+  ]);
+});
+
+test('frame index -1 with a name is not parent', () => {
+  const def = typeDef('ZestClientSwitchToFrame');
+  const stmt = newStatement('ZestClientSwitchToFrame');
+  const values = toFieldValues(def, stmt);
+  values.frameIndex = '-1';
+  values.frameName = 'frame1';
+  expect(applyFieldValues(def, stmt, values).statement?.parent).toBe(false);
+});
+
 test('moves items', () => {
   expect(moveItem([1, 2, 3], 0, 1)).toEqual([2, 1, 3]);
   expect(moveItem([1, 2, 3], 2, 0)).toEqual([3, 1, 2]);
