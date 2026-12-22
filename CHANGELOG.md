@@ -4,8 +4,19 @@ All notable changes to the full browser extension will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
+### Added
+- Report links in SVG and `noscript` elements.
+- Report `summary` elements, the elements inside them are no longer reported as pointer elements.
+
 ### Changed
 - Frame switches are recorded with the frame's name, when it has a unique one, instead of its index.
+
+### Fixed
+- Relative `href`s of `area` and SVG `a` elements were reported as is, instead of as full URLs.
+- SVG elements were always reported as not visible, not enabled and without a pointer cursor.
+- Elements inside SVG `a` elements were reported as separate pointer elements.
+- Locators of SVG elements, recorded or reported, did not match them.
+- `a` elements without an `href`, and their child elements, were not reported as pointer elements.
 
 ## 0.3.4 - 2026-12-16
 ### Added

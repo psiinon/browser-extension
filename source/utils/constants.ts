@@ -24,6 +24,10 @@ export const IS_FULL_EXTENSION =
   typeof Browser.runtime.getManifest === 'undefined' ||
   Browser.runtime.getManifest().name === 'ZAP by Checkmarx Browser Extension';
 
+export const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+export const XLINK_NAMESPACE = 'http://www.w3.org/1999/xlink';
+
 export const ZEST_CLIENT_SWITCH_TO_FRAME = 'ZestClientSwitchToFrame';
 export const ZEST_CLIENT_ELEMENT_CLICK = 'ZestClientElementClick';
 export const ZEST_CLIENT_ELEMENT_SCROLL_TO = 'ZestClientElementScrollTo';

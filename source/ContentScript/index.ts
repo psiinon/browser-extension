@@ -33,7 +33,7 @@ import {
   getInteractableState,
   getPath,
   hasInteractableTagAncestor,
-  INTERACTABLE_TAG_NAMES,
+  isInteractableTag,
 } from './util';
 import {
   DEFAULT_WINDOW_HANDLE,
@@ -188,20 +188,102 @@ function reportPageForms(
   });
 }
 
+// Matches HTML A and AREA elements and also SVG A elements, which are not in document.links, the
+// latter might use the deprecated xlink:href, thus any namespace.
+const LINK_SELECTOR = 'a[*|href], area[href]';
+
+/**
+ * A link parsed from a NOSCRIPT element. Not deduplicated with a link in the DOM with the same text
+ * and href, which might be reported later, with its locator and state.
+ */
+class ReportedNoscriptLink extends ReportedElement {
+  public toShortString(): string {
+    return `noscript:${super.toShortString()}`;
+  }
+}
+
+interface ParsedNoscript {
+  url: string;
+  baseUri: string;
+  markup: string;
+}
+
+// The NOSCRIPT elements already parsed, along with the URLs used, to not parse them on each
+// mutation but still report them again after the URL changes (e.g. pushState).
+const parsedNoscripts = new WeakMap<Element, ParsedNoscript>();
+
+function isParsedNoscript(
+  noscript: Element,
+  url: string,
+  baseUri: string,
+  markup: string
+): boolean {
+  const parsed = parsedNoscripts.get(noscript);
+  return (
+    parsed !== undefined &&
+    parsed.url === url &&
+    parsed.baseUri === baseUri &&
+    parsed.markup === markup
+  );
+}
+
+/**
+ * Reports the links inside NOSCRIPT elements. When scripting is enabled the browser does not parse
+ * the content of those elements, it is just text, so it's parsed here (inertly) to find the links.
+ */
+function reportNoscriptLinks(
+  doc: Document,
+  url: string,
+  fn: (re: ReportedObject) => void
+): void {
+  doc.querySelectorAll('noscript').forEach((noscript) => {
+    if (noscript.childElementCount > 0) {
+      // Scripting disabled, the links are already in the DOM.
+      return;
+    }
+    const markup = noscript.textContent;
+    const baseUri = doc.baseURI;
+    if (
+      !markup ||
+      !markup.includes('<') ||
+      isParsedNoscript(noscript, url, baseUri, markup)
+    ) {
+      return;
+    }
+    parsedNoscripts.set(noscript, {url, baseUri, markup});
+    let parsed: Document;
+    try {
+      parsed = new DOMParser().parseFromString(markup, 'text/html');
+    } catch (e) {
+      // For example, if not allowed by the Trusted Types of the page, the other elements should
+      // still be reported.
+      console.log('ZAP failed to parse noscript content', e);
+      return;
+    }
+    const base = parsed.createElement('base');
+    base.href = baseUri;
+    parsed.head.prepend(base);
+    parsed.querySelectorAll(LINK_SELECTOR).forEach((link) => {
+      const re = new ReportedNoscriptLink(link, url);
+      // Not in the DOM, so ZAP should just request the URL, not try to click it.
+      re.interactable = {visible: false, enabled: false, pointer: false};
+      fn(re);
+    });
+  });
+}
+
 function reportPageLinks(
   doc: Document,
   fn: (re: ReportedObject) => void
 ): void {
   const url = window.location.href;
-  Array.prototype.forEach.call(
-    doc.links,
-    (link: HTMLAnchorElement | HTMLAreaElement) => {
-      const re = new ReportedElement(link, url);
-      re.elementLocator = getPath(link as HTMLElement, doc);
-      trackInteractableElement(re, link);
-      fn(re);
-    }
-  );
+  doc.querySelectorAll(LINK_SELECTOR).forEach((link) => {
+    const re = new ReportedElement(link, url);
+    re.elementLocator = getPath(link as HTMLElement, doc);
+    trackInteractableElement(re, link);
+    fn(re);
+  });
+  reportNoscriptLinks(doc, url, fn);
 }
 
 function reportElements(
@@ -232,13 +314,8 @@ function reportPointerElements(
   fn: (re: ReportedObject) => void
 ): void {
   source.querySelectorAll('*').forEach((element) => {
-    const {tagName} = element;
     const url = window.location.href;
-    if (
-      !INTERACTABLE_TAG_NAMES.has(tagName) &&
-      element instanceof Element &&
-      !hasInteractableTagAncestor(element)
-    ) {
+    if (!isInteractableTag(element) && !hasInteractableTagAncestor(element)) {
       if (hasPointerStyle(element)) {
         const re = new ReportedElement(element, url);
         re.elementLocator = getPath(element as HTMLElement, document);
@@ -264,6 +341,7 @@ function reportPageLoaded(
   reportElements(doc.getElementsByTagName('textarea'), fn);
   reportElements(doc.getElementsByTagName('select'), fn);
   reportElements(doc.getElementsByTagName('button'), fn);
+  reportElements(doc.getElementsByTagName('summary'), fn);
   reportPointerElements(doc, fn);
   reportStorage(LOCAL_STORAGE, localStorage, fn);
   reportStorage(SESSION_STORAGE, sessionStorage, fn);
@@ -284,6 +362,7 @@ const domMutated = function domMutation(
         reportNodeElements(mutation.target, 'textarea', reportObject);
         reportNodeElements(mutation.target, 'select', reportObject);
         reportNodeElements(mutation.target, 'button', reportObject);
+        reportNodeElements(mutation.target, 'summary', reportObject);
         if (mutation.target.nodeType === Node.ELEMENT_NODE) {
           reportPointerElements(mutation.target as Element, reportObject);
         }

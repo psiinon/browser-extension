@@ -497,9 +497,17 @@ export function readDownloadedScript(dir: string): string {
  * server in any order.
  */
 export function inAnyOrder(reports: object[]): object[] {
-  return [...reports].sort((a, b) =>
-    JSON.stringify(a).localeCompare(JSON.stringify(b))
-  );
+  // Sort by the JSON with the keys sorted, so that the order does not depend on the order the keys
+  // were added in, which differs between the reports sent and the expected ones.
+  const sortKey = (report: object): string =>
+    JSON.stringify(report, (_key, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(
+            Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
+          )
+        : value
+    );
+  return [...reports].sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
 }
 
 /**
