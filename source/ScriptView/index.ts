@@ -81,7 +81,7 @@ const RECORDING_REFRESH_MSEC = 250;
 const BOTTOM_MARGIN_PX = 80;
 
 function t(key: string, options?: Record<string, unknown>): string {
-  return i18n.t(key, options) as string;
+  return i18n.t(key, options ?? {}) as string;
 }
 
 // Static text in the page is translated via data-i18n attributes
