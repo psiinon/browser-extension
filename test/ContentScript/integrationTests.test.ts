@@ -2551,6 +2551,315 @@ function integrationTests(
     });
   });
 
+  describe('Should report links', () => {
+    const page = (name: string): string =>
+      `http://localhost:${_HTTPPORT}/webpages/${name}`;
+    const linkedPage = (name: string): string =>
+      `http://localhost:1801/webpages/${name}`;
+    const visibleLink = {visible: true, enabled: true, pointer: true};
+
+    async function load(name: string): Promise<WebDriver> {
+      await enableZapEvents(server, driver);
+      server.setRecordZapEvents(false);
+      const wd = await driver.getWebDriver();
+      await wd.get(page(name));
+      await pageLoaded(wd);
+      return wd;
+    }
+
+    async function expectReported(expected: object[]): Promise<void> {
+      await expectEventually(() => {
+        expect(inAnyOrder(actualData)).toEqual(inAnyOrder(expected));
+      });
+    }
+
+    test('of SVG A and AREA elements with full URLs', async () => {
+      // Given / When
+      await load('linksSvgArea.html');
+      // Then
+      const pageUrl = linkedPage('linksSvgArea.html');
+      await expectReported([
+        reportEvent('pageLoad', pageUrl),
+        reportObject(
+          'nodeAdded',
+          'a',
+          'svg1',
+          'a',
+          pageUrl,
+          linkedPage('linkedpage1.html'),
+          'SVG',
+          {
+            elementLocator: {type: 'id', element: 'svg1'},
+            interactable: visibleLink,
+          }
+        ),
+        reportObject(
+          'nodeAdded',
+          'a',
+          'svg2',
+          'a',
+          pageUrl,
+          linkedPage('linkedpage2.html'),
+          'XLink',
+          {
+            elementLocator: {type: 'id', element: 'svg2'},
+            interactable: visibleLink,
+          }
+        ),
+        reportObject(
+          'nodeAdded',
+          'AREA',
+          'area1',
+          'AREA',
+          pageUrl,
+          linkedPage('linkedpage3.html'),
+          '',
+          {
+            elementLocator: {type: 'id', element: 'area1'},
+            // An area has no box of its own
+            interactable: {visible: false, enabled: true, pointer: true},
+          }
+        ),
+      ]);
+    });
+
+    test('in NOSCRIPT elements, not to be clicked', async () => {
+      // Given / When
+      await load('linksNoscript.html');
+      // Then
+      const pageUrl = linkedPage('linksNoscript.html');
+      await expectReported([
+        reportEvent('pageLoad', pageUrl),
+        reportObject(
+          'nodeAdded',
+          'A',
+          '',
+          'A',
+          pageUrl,
+          linkedPage('linkedpage1.html'),
+          'No JS',
+          {interactable: {visible: false, enabled: false, pointer: false}}
+        ),
+      ]);
+    });
+
+    test('in NOSCRIPT elements again after the URL changes', async () => {
+      // Given
+      const wd = await load('linksNoscript.html');
+      await expectEventually(() => {
+        expect(actualData.length).toBeGreaterThan(1);
+      });
+      // When
+      await wd.executeScript(
+        "history.pushState({}, '', 'sub/page.html'); document.body.appendChild(document.createElement('div'));"
+      );
+      // Then
+      const notToBeClicked = {
+        interactable: {visible: false, enabled: false, pointer: false},
+      };
+      await expectEventually(() => {
+        expect(
+          inAnyOrder(
+            actualData.filter(
+              (data) =>
+                (data as {action: {action: string}}).action.action ===
+                'reportObject'
+            )
+          )
+        ).toEqual(
+          inAnyOrder([
+            reportObject(
+              'nodeAdded',
+              'A',
+              '',
+              'A',
+              linkedPage('linksNoscript.html'),
+              linkedPage('linkedpage1.html'),
+              'No JS',
+              notToBeClicked
+            ),
+            reportObject(
+              'nodeAdded',
+              'A',
+              '',
+              'A',
+              linkedPage('sub/page.html'),
+              linkedPage('sub/linkedpage1.html'),
+              'No JS',
+              notToBeClicked
+            ),
+          ])
+        );
+      });
+    });
+
+    test('in the page, also if already in NOSCRIPT elements', async () => {
+      // Given
+      const wd = await load('linksNoscript.html');
+      await expectEventually(() => {
+        expect(actualData.length).toBeGreaterThan(1);
+      });
+      // When: the same link as in the NOSCRIPT element
+      await wd.executeScript(() => {
+        const a = document.createElement('a');
+        a.href = 'linkedpage1.html';
+        a.textContent = 'No JS';
+        document.body.appendChild(a);
+      });
+      // Then
+      const pageUrl = linkedPage('linksNoscript.html');
+      await expectEventually(() => {
+        expect(
+          inAnyOrder(
+            actualData.filter(
+              (data) =>
+                (data as {action: {action: string}}).action.action ===
+                'reportObject'
+            )
+          )
+        ).toEqual(
+          inAnyOrder([
+            reportObject(
+              'nodeAdded',
+              'A',
+              '',
+              'A',
+              pageUrl,
+              linkedPage('linkedpage1.html'),
+              'No JS',
+              {interactable: {visible: false, enabled: false, pointer: false}}
+            ),
+            reportObject(
+              'nodeAdded',
+              'A',
+              '',
+              'A',
+              pageUrl,
+              linkedPage('linkedpage1.html'),
+              'No JS',
+              {
+                elementLocator: {type: 'cssSelector', element: 'body > a'},
+                interactable: visibleLink,
+              }
+            ),
+          ])
+        );
+      });
+    });
+
+    test('of SVG elements with XPath locators that locate them', async () => {
+      // Given / When
+      const wd = await load('linksSvgXPath.html');
+      // Then
+      const pageUrl = linkedPage('linksSvgXPath.html');
+      const pointer = {visible: true, enabled: true, pointer: true};
+      await expectReported([
+        reportEvent('pageLoad', pageUrl),
+        reportObject(
+          'nodeAdded',
+          'a',
+          '',
+          'a',
+          pageUrl,
+          linkedPage('linkedpage1.html'),
+          'One',
+          {
+            elementLocator: {
+              type: 'xpath',
+              element:
+                "/html/body/*[local-name()='svg']/*[local-name()='a'][1]",
+            },
+            interactable: visibleLink,
+          }
+        ),
+        reportObject(
+          'nodeAdded',
+          'a',
+          '',
+          'a',
+          pageUrl,
+          linkedPage('linkedpage2.html'),
+          'Two',
+          {
+            elementLocator: {
+              type: 'xpath',
+              element:
+                "/html/body/*[local-name()='svg']/*[local-name()='a'][2]",
+            },
+            interactable: visibleLink,
+          }
+        ),
+        // An SVG A without a link is not a link, so reported as a pointer element, as its children.
+        reportObject(
+          'nodeAdded',
+          'a',
+          'nolink',
+          'a',
+          pageUrl,
+          undefined,
+          'None',
+          {
+            elementLocator: {type: 'id', element: 'nolink'},
+            interactable: pointer,
+          }
+        ),
+        reportObject(
+          'nodeAdded',
+          'text',
+          'nolinktext',
+          'text',
+          pageUrl,
+          undefined,
+          'None',
+          {
+            elementLocator: {type: 'id', element: 'nolinktext'},
+            interactable: pointer,
+          }
+        ),
+      ]);
+      const links = await wd.findElements(
+        By.xpath("/html/body/*[local-name()='svg']/*[local-name()='a'][2]")
+      );
+      expect(links.length).toBe(1);
+      expect(await links[0].getDomAttribute('href')).toBe('linkedpage2.html');
+      // Which would be the XPath without the local names.
+      expect(
+        await wd.findElements(By.xpath('/html/body/svg/a[2]'))
+      ).toHaveLength(0);
+    });
+  });
+
+  test('Should report summary elements', async () => {
+    // Given
+    await enableZapEvents(server, driver);
+    server.setRecordZapEvents(false);
+    const wd = await driver.getWebDriver();
+    const pageUrl = `http://localhost:${_HTTPPORT}/webpages/summary.html`;
+    // When
+    await wd.get(pageUrl);
+    // Then
+    await expectEventually(() => {
+      expect(inAnyOrder(actualData)).toEqual(
+        inAnyOrder([
+          reportEvent('pageLoad', pageUrl),
+          reportObject(
+            'nodeAdded',
+            'SUMMARY',
+            'sum',
+            'SUMMARY',
+            pageUrl,
+            undefined,
+            'More',
+            {
+              elementLocator: {type: 'id', element: 'sum'},
+              interactable: {visible: true, enabled: true, pointer: false},
+            }
+          ),
+        ])
+      );
+    });
+  });
+
   test('Should report pointer elements', async () => {
     // Given
     await enableZapEvents(server, driver);

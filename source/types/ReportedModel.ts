@@ -18,6 +18,35 @@
  * limitations under the License.
  */
 import {ElementLocator} from './zestScript/ZestStatement';
+import {SVG_NAMESPACE, XLINK_NAMESPACE} from '../utils/constants';
+
+/** Tells whether the element is an SVG A element, a link if it has an href. */
+function isSvgLink(element: Element): boolean {
+  return element.namespaceURI === SVG_NAMESPACE && element.localName === 'a';
+}
+
+/**
+ * Gets the href of a link (e.g. AREA or SVG A element), SVG A elements might use the deprecated
+ * xlink:href.
+ */
+function getLinkHref(element: Element): string | null {
+  return (
+    element.getAttribute('href') ??
+    element.getAttributeNS(XLINK_NAMESPACE, 'href')
+  );
+}
+
+/**
+ * Resolves the given (possibly relative) href against the base URI, so that ZAP gets the full URL
+ * as it does for HTML A elements. The href is returned as is if it can not be resolved.
+ */
+function resolveHref(href: string, baseUri: string): string {
+  try {
+    return new URL(href, baseUri).toString();
+  } catch {
+    return href;
+  }
+}
 
 interface InteractableState {
   visible: boolean;
@@ -112,9 +141,9 @@ class ReportedElement extends ReportedObject {
       element.textContent,
       url
     );
-    if (element.tagName === 'A') {
+    if (element.tagName === 'A' || element.tagName === 'AREA') {
       // This gets the full URL rather than a relative one
-      const a: HTMLAnchorElement = element as HTMLAnchorElement;
+      const a = element as HTMLAnchorElement | HTMLAreaElement;
       this.href = a.toString();
     } else if (element.tagName === 'FORM') {
       this.formId = Array.prototype.slice.call(document.forms).indexOf(element);
@@ -142,7 +171,14 @@ class ReportedElement extends ReportedObject {
       if (form) {
         this.formId = Array.prototype.slice.call(document.forms).indexOf(form);
       }
+    } else if (isSvgLink(element)) {
+      const href = getLinkHref(element);
+      if (href !== null) {
+        this.href = resolveHref(href, element.baseURI);
+      }
     } else if (element.hasAttribute('href')) {
+      // Not resolved, ZAP would request it, the href of other elements (e.g. SVG use or image)
+      // is usually a resource, not a page.
       this.href = element.getAttribute('href');
     }
   }
@@ -179,5 +215,12 @@ class ReportedEvent {
   }
 }
 
-export {ReportedElement, ReportedObject, ReportedStorage, ReportedEvent};
+export {
+  ReportedElement,
+  ReportedObject,
+  ReportedStorage,
+  ReportedEvent,
+  getLinkHref,
+  isSvgLink,
+};
 export type {InteractableState};

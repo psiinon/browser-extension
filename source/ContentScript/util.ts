@@ -18,8 +18,16 @@
  * limitations under the License.
  */
 import {ElementLocator} from '../types/zestScript/ZestStatement';
-import {ZAP_FLOATING_DIV} from '../utils/constants';
-import {InteractableState} from '../types/ReportedModel';
+import {
+  HTML_NAMESPACE,
+  SVG_NAMESPACE,
+  ZAP_FLOATING_DIV,
+} from '../utils/constants';
+import {
+  InteractableState,
+  getLinkHref,
+  isSvgLink,
+} from '../types/ReportedModel';
 
 type Root = Document | ShadowRoot;
 
@@ -35,7 +43,7 @@ function isShadowRoot(node: Node): node is ShadowRoot {
 function isHtmlElement(node: Node): node is HTMLElement {
   return (
     node.nodeType === Node.ELEMENT_NODE &&
-    (node as Element).namespaceURI === 'http://www.w3.org/1999/xhtml'
+    (node as Element).namespaceURI === HTML_NAMESPACE
   );
 }
 
@@ -82,11 +90,16 @@ function isElementXPathUnique(
   return result.snapshotLength === 1;
 }
 
+/** The type selector of the element, the case matters for non HTML elements (e.g. SVG). */
+function getTypeSelector(element: Element): string {
+  return CSS.escape(element.localName);
+}
+
 function getCSSSelector(
   element: HTMLElement,
   documentElement: Document
 ): string {
-  let selector = element.tagName.toLowerCase();
+  let selector = getTypeSelector(element);
   if (selector === 'html') {
     selector = 'body';
   } else if (element === documentElement.body) {
@@ -171,7 +184,17 @@ function buildFullXPath(
     return '';
   }
 
-  let selector = element.tagName.toLowerCase();
+  // In HTML documents XPath name tests match only HTML elements, so others (e.g. SVG) are matched
+  // by local name, in any namespace.
+  const isHtml = isHtmlElement(element);
+  let selector = isHtml
+    ? element.tagName.toLowerCase()
+    : `*[local-name()=${safeXPathString((element as Element).localName)}]`;
+  // The siblings the step matches, to index the element among them.
+  const isMatchedSibling = (sibling: Node): boolean =>
+    sibling.nodeType === Node.ELEMENT_NODE &&
+    (sibling as Element).localName === element.localName &&
+    (!isHtml || isHtmlElement(sibling));
 
   if (element.id && isElementXPathUnique(selector, documentElement)) {
     selector += `[@id=${safeXPathString(element.id)}]`;
@@ -180,11 +203,7 @@ function buildFullXPath(
     let sibling = element.previousSibling;
     let isUnique = true;
     while (sibling) {
-      if (
-        sibling.nodeType === Node.ELEMENT_NODE &&
-        sibling.nodeName === element.nodeName &&
-        !isZapDiv(sibling)
-      ) {
+      if (isMatchedSibling(sibling) && !isZapDiv(sibling)) {
         index += 1;
         isUnique = false;
       }
@@ -194,10 +213,7 @@ function buildFullXPath(
     if (isUnique) {
       sibling = element.nextSibling;
       while (sibling) {
-        if (
-          sibling.nodeType === Node.ELEMENT_NODE &&
-          sibling.nodeName === element.nodeName
-        ) {
+        if (isMatchedSibling(sibling)) {
           isUnique = false;
           break;
         }
@@ -328,11 +344,6 @@ function isFirstMatch(selector: string, element: Element, root: Root): boolean {
   }
 }
 
-/** The type selector of the element, the case matters for non HTML elements (e.g. SVG). */
-function getTypeSelector(element: Element): string {
-  return CSS.escape(element.localName);
-}
-
 function getNthOfType(element: Element): string {
   let index = 1;
   let sibling = element.previousElementSibling;
@@ -460,20 +471,34 @@ function getShadowRoot(element: Element): ShadowRoot | null {
   return element.shadowRoot;
 }
 
+// The elements reported on their own, not as pointer elements.
 const INTERACTABLE_TAG_NAMES = new Set([
   'INPUT',
   'TEXTAREA',
   'SELECT',
   'BUTTON',
-  'A',
+  'SUMMARY',
 ]);
+
+// Reported as links only if they have a link, otherwise they might be reported as pointer elements.
+const LINK_TAG_NAMES = new Set(['A', 'AREA']);
+
+function isInteractableTag(el: Element): boolean {
+  if (isHtmlElement(el)) {
+    if (LINK_TAG_NAMES.has(el.tagName)) {
+      return el.hasAttribute('href');
+    }
+    return INTERACTABLE_TAG_NAMES.has(el.tagName);
+  }
+  return isSvgLink(el) && getLinkHref(el) !== null;
+}
 
 function hasInteractableTagAncestor(el: Element): boolean {
   let parent = el.parentElement;
   let depth = 0;
   // Do not traverse the whole tree.
   while (parent && depth < 15) {
-    if (INTERACTABLE_TAG_NAMES.has(parent.tagName)) {
+    if (isInteractableTag(parent)) {
       return true;
     }
     parent = parent.parentElement;
@@ -482,13 +507,18 @@ function hasInteractableTagAncestor(el: Element): boolean {
   return false;
 }
 
+function getWindow(el: Element): Window {
+  // The element might be of another window (realm), whose getComputedStyle is needed.
+  return el.ownerDocument.defaultView ?? window;
+}
+
 function hasPointerStyle(el: Element): boolean {
-  const compStyles = window.getComputedStyle(el, 'hover');
+  const compStyles = getWindow(el).getComputedStyle(el, 'hover');
   return compStyles.getPropertyValue('cursor') === 'pointer';
 }
 
-function isHiddenByParent(el: HTMLElement): boolean {
-  let node: HTMLElement | null = el;
+function isHiddenByParent(el: Element): boolean {
+  let node: Element | null = el;
   while (node) {
     const nodeStyle = node.ownerDocument.defaultView?.getComputedStyle(node);
     if (
@@ -504,23 +534,37 @@ function isHiddenByParent(el: HTMLElement): boolean {
   return false;
 }
 
+function isSvgElement(el: Element): el is SVGElement {
+  return el.namespaceURI === SVG_NAMESPACE;
+}
+
+function hasSize(el: HTMLElement | SVGElement): boolean {
+  if (isHtmlElement(el)) {
+    return el.offsetWidth > 0 || el.offsetHeight > 0;
+  }
+  // SVG elements have no offset size.
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 || rect.height > 0;
+}
+
 function getInteractableState(el: Element): InteractableState {
-  if (!(el instanceof HTMLElement)) {
+  // Not instanceof, it does not match SVG elements nor the elements of other windows (realms).
+  if (!isHtmlElement(el) && !isSvgElement(el)) {
     return {visible: false, enabled: false, pointer: false};
   }
 
   const enabled =
-    !(el as HTMLElement & {disabled?: boolean}).disabled &&
+    !(el as Element & {disabled?: boolean}).disabled &&
     el.getAttribute('aria-disabled') !== 'true';
 
-  const s = window.getComputedStyle(el);
+  const s = getWindow(el).getComputedStyle(el);
   const visible =
     el.getAttribute('aria-hidden') !== 'true' &&
     s.display !== 'none' &&
     s.visibility !== 'hidden' &&
     s.visibility !== 'collapse' &&
     s.opacity !== '0' &&
-    (el.offsetWidth > 0 || el.offsetHeight > 0) &&
+    hasSize(el) &&
     !isHiddenByParent(el);
   const pointer = hasPointerStyle(el);
 
@@ -534,7 +578,7 @@ export {
   hasPointerStyle,
   getInteractableState,
   hasInteractableTagAncestor,
-  INTERACTABLE_TAG_NAMES,
+  isInteractableTag,
   markClassAsDynamic,
   safeXPathString,
   snapshotInputClass,
