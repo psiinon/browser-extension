@@ -59,7 +59,7 @@ const WINDOW_WAIT_MSEC = 30000;
 const WINDOW_POLL_MSEC = 250;
 
 function t(key: string, options?: Record<string, unknown>): string {
-  return i18n.t(key, options) as string;
+  return i18n.t(key, options ?? {}) as string;
 }
 
 /**
