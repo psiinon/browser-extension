@@ -5659,10 +5659,10 @@ i18next-browser-languagedetector@^8.3.2:
   dependencies:
     "@babel/runtime" "^7.29.2"
 
-i18next@^27.2.15:
-  version "27.2.16"
-  resolved "https://registry.yarnpkg.com/i18next/-/i18next-27.2.16.tgz#ad1087ef8a35bd1dc94eb2868b9465f14f383422"
-  integrity sha512-eSnnyDZknNWxoqasLCZxf6VsDFwIjLKgLExelNWn74t6rR/EgSE1IJB+KulmXCp2x9AGjGhCBEGUXVfg2HkJYw==
+i18next@^27.2.17:
+  version "27.2.17"
+  resolved "https://registry.yarnpkg.com/i18next/-/i18next-27.2.17.tgz#30ab11c19cc73fa51ae3db540966a8cd0f5de960"
+  integrity sha512-VZAEDI25uGsPVmOAeYk8a29XSGmTrJEP83ajqUNXWO301xSAV7/tWMcobE3nkPnI74dZtyo+f7qBLxHCQJYF1w==
 
 iconv-lite@0.6.3:
   version "0.6.3"
@@ -9513,10 +9513,10 @@ webpack-sources@^3.2.3, webpack-sources@^3.8.0:
   resolved "https://registry.yarnpkg.com/webpack-sources/-/webpack-sources-3.8.1.tgz#7cf75ecf24983e53725398acdf6ddfe7fa89af81"
   integrity sha512-OjcooOB+EABwfODAWGMN+SU8RLET9q1maeasrRq1gHprkMwRV0N6xwEOrZsHyZPuNFBaY6StBn9TZUIOgXPHig==
 
-webpack@^5, webpack@^5.114.0:
-  version "5.114.0"
-  resolved "https://registry.yarnpkg.com/webpack/-/webpack-5.114.0.tgz#f17d5ea9721e5df11725f00bd31c543f21712542"
-  integrity sha512-/fWEe5yZabAGtXE7JotwVt5X4x3pLs+RWhJspA3yStf1MrNWuh0VSPdUjPuhzBweyCXxitm1yl0aG9aiN68ZQw==
+webpack@^5, webpack@^5.114.4:
+  version "5.114.4"
+  resolved "https://registry.yarnpkg.com/webpack/-/webpack-5.114.4.tgz#713d158dbc70e0bd4baa9fa1ccd1e344b546f863"
+  integrity sha512-GxrIRtYblZdYnP29h0N/WMG10+2E4vqrsEJV60VPKFitXF4xfUlFF4I9KZviOe1YzNHrIME4Q2N8tIfcCAWw4g==
   dependencies:
     "@types/estree" "^1.0.8"
     "@types/json-schema" "^7.0.15"
