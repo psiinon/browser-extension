@@ -109,7 +109,7 @@
     "typescript": "^6.0.3",
     "webpack": "^5.114.4",
     "webpack-cli": "^8.0.0",
-    "webpack-ext-reloader": "^1.1.13",
+    "webpack-ext-reloader": "^2.0.1",
     "wext-manifest-loader": "^3.0.2",
     "wext-manifest-webpack-plugin": "^1.4.1"
   }
