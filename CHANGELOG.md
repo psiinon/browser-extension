@@ -3,7 +3,7 @@ All notable changes to the full browser extension will be documented in this fil
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## Unreleased
+## 0.3.5 - 2026-12-30
 ### Added
 - Report links in SVG and `noscript` elements.
 - Report `summary` elements, the elements inside them are no longer reported as pointer elements.
