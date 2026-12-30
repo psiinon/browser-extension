@@ -21,6 +21,13 @@ import Browser from 'webextension-polyfill';
 import RawStatement from '../types/zestScript/RawStatement';
 import {describeShadowElement, sleep} from '../utils/util';
 import {
+  callNativeMethod,
+  getBoundingRect,
+  getOwnerDocument,
+  getTagName,
+  hasNativeMethod,
+} from '../utils/domProperties';
+import {
   ZEST_CLIENT_ELEMENT_CLEAR,
   ZEST_CLIENT_ELEMENT_CLICK,
   ZEST_CLIENT_ELEMENT_MOUSE_OVER,
@@ -161,13 +168,17 @@ function findElement(
 
 function fire(el: Element, eventName: string, init: EventInit = {}): void {
   // Use the element's own realm so this also works for elements in frames
-  const win = el.ownerDocument.defaultView as Window & typeof globalThis;
-  el.dispatchEvent(new win.Event(eventName, {bubbles: true, ...init}));
+  const win = getOwnerDocument(el)?.defaultView as Window & typeof globalThis;
+  callNativeMethod(
+    el,
+    'dispatchEvent',
+    new win.Event(eventName, {bubbles: true, ...init})
+  );
 }
 
 function fireMouse(el: Element, eventName: string, bubbles = true): void {
-  const win = el.ownerDocument.defaultView as Window & typeof globalThis;
-  const rect = el.getBoundingClientRect();
+  const win = getOwnerDocument(el)?.defaultView as Window & typeof globalThis;
+  const rect = getBoundingRect(el);
   const init = {
     bubbles,
     cancelable: bubbles,
@@ -187,7 +198,7 @@ function fireMouse(el: Element, eventName: string, bubbles = true): void {
           isPrimary: true,
         })
       : new win.MouseEvent(eventName, init);
-  el.dispatchEvent(event);
+  callNativeMethod(el, 'dispatchEvent', event);
 }
 
 /** Sends the events of a mouse moving onto an element, as real ones are. */
@@ -200,7 +211,7 @@ function hover(el: Element): void {
 }
 
 function isDisabled(el: Element): boolean {
-  return el.matches(':disabled');
+  return callNativeMethod<boolean>(el, 'matches', ':disabled');
 }
 
 const SHADOW_CLICKABLE =
@@ -214,7 +225,7 @@ const SHADOW_CLICKABLE =
 function clickTarget(el: HTMLElement): HTMLElement {
   let target = el;
   for (let root = getShadowRoot(target); root; root = getShadowRoot(target)) {
-    const rect = target.getBoundingClientRect();
+    const rect = getBoundingRect(target);
     const hit =
       typeof root.elementFromPoint === 'function'
         ? root.elementFromPoint(
@@ -239,11 +250,11 @@ function click(host: HTMLElement): void {
   fireMouse(el, 'pointerdown');
   fireMouse(el, 'mousedown');
   // Synthetic events do not move the focus, as a real mouse down would
-  el.focus();
+  callNativeMethod(el, 'focus');
   fireMouse(el, 'pointerup');
   fireMouse(el, 'mouseup');
-  if (typeof el.click === 'function') {
-    el.click();
+  if (hasNativeMethod(el, 'click')) {
+    callNativeMethod(el, 'click');
   } else {
     // SVG elements do not have a click method
     fireMouse(el, 'click');
@@ -281,17 +292,18 @@ function selectOption(select: HTMLSelectElement, wanted: string): void {
 }
 
 function sendKeys(el: HTMLElement, keys: string): void {
-  if (el.tagName === 'SELECT') {
+  const tagName = getTagName(el);
+  if (tagName === 'SELECT') {
     selectOption(el as HTMLSelectElement, keys);
     return;
   }
   const {type} = el as HTMLInputElement;
-  if (el.tagName === 'INPUT' && (type === 'checkbox' || type === 'radio')) {
+  if (tagName === 'INPUT' && (type === 'checkbox' || type === 'radio')) {
     // The click that changes these is recorded as a separate statement, and
     // typing into them must not change their value
     return;
   }
-  el.focus();
+  callNativeMethod(el, 'focus');
   setValue(el, ((el as HTMLInputElement).value ?? '') + keys);
 }
 
@@ -500,7 +512,7 @@ class Replayer {
         click(el);
         break;
       case ZEST_CLIENT_ELEMENT_SCROLL_TO:
-        el.scrollIntoView({block: 'center'});
+        callNativeMethod(el, 'scrollIntoView', {block: 'center'});
         break;
       case ZEST_CLIENT_ELEMENT_MOUSE_OVER:
         hover(el);
@@ -509,15 +521,16 @@ class Replayer {
         sendKeys(el, String(statement.value ?? ''));
         break;
       case ZEST_CLIENT_ELEMENT_CLEAR:
-        el.focus();
+        callNativeMethod(el, 'focus');
         setValue(el, '');
         break;
       case ZEST_CLIENT_ELEMENT_SUBMIT: {
-        const form = el.tagName === 'FORM' ? el : (el as HTMLInputElement).form;
+        const form =
+          getTagName(el) === 'FORM' ? el : (el as HTMLInputElement).form;
         if (!form) {
           throw new ReplayError('script.error.notInForm');
         }
-        (form as HTMLFormElement).requestSubmit();
+        callNativeMethod(form, 'requestSubmit');
         break;
       }
       default:

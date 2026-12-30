@@ -26,6 +26,11 @@ import {
   ReportedEvent,
   InteractableState,
 } from '../types/ReportedModel';
+import {
+  getElementsByTagNameOf,
+  getNodeType,
+  querySelectorAllOf,
+} from '../utils/domProperties';
 import Recorder from './recorder';
 import Replayer from './replayer';
 import {
@@ -304,8 +309,8 @@ function reportNodeElements(
   tagName: string,
   fn: (re: ReportedObject) => void
 ): void {
-  if (node.nodeType === Node.ELEMENT_NODE) {
-    reportElements((node as Element).getElementsByTagName(tagName), fn);
+  if (getNodeType(node) === Node.ELEMENT_NODE) {
+    reportElements(getElementsByTagNameOf(node as Element, tagName), fn);
   }
 }
 
@@ -313,7 +318,7 @@ function reportPointerElements(
   source: Element | Document,
   fn: (re: ReportedObject) => void
 ): void {
-  source.querySelectorAll('*').forEach((element) => {
+  querySelectorAllOf(source, '*').forEach((element) => {
     const url = window.location.href;
     if (!isInteractableTag(element) && !hasInteractableTagAncestor(element)) {
       if (hasPointerStyle(element)) {
@@ -363,7 +368,7 @@ const domMutated = function domMutation(
         reportNodeElements(mutation.target, 'select', reportObject);
         reportNodeElements(mutation.target, 'button', reportObject);
         reportNodeElements(mutation.target, 'summary', reportObject);
-        if (mutation.target.nodeType === Node.ELEMENT_NODE) {
+        if (getNodeType(mutation.target) === Node.ELEMENT_NODE) {
           reportPointerElements(mutation.target as Element, reportObject);
         }
       }

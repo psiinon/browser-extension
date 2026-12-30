@@ -28,22 +28,44 @@ import {
   getLinkHref,
   isSvgLink,
 } from '../types/ReportedModel';
+import {
+  getAttr,
+  getBoundingRect,
+  getClassList,
+  getId,
+  getLocalName,
+  getNativeProperty,
+  getNamespaceURI,
+  getNextSibling,
+  getNodeType,
+  getOffsetSize,
+  getOwnerDocument,
+  getParentElement,
+  getParentNode,
+  getPreviousElementSibling,
+  getPreviousSibling,
+  getRootNodeOf,
+  getTagName,
+  hasAttr,
+  hasNativeProperty,
+  isDisabled,
+} from '../utils/domProperties';
 
 type Root = Document | ShadowRoot;
 
 // Do not use instanceof, it does not work with nodes of other frames.
 function isDocument(node: Node): node is Document {
-  return node.nodeType === Node.DOCUMENT_NODE;
+  return getNodeType(node) === Node.DOCUMENT_NODE;
 }
 
 function isShadowRoot(node: Node): node is ShadowRoot {
-  return node.nodeType === Node.DOCUMENT_FRAGMENT_NODE && 'host' in node;
+  return getNodeType(node) === Node.DOCUMENT_FRAGMENT_NODE && 'host' in node;
 }
 
 function isHtmlElement(node: Node): node is HTMLElement {
   return (
-    node.nodeType === Node.ELEMENT_NODE &&
-    (node as Element).namespaceURI === HTML_NAMESPACE
+    getNodeType(node) === Node.ELEMENT_NODE &&
+    getNamespaceURI(node as Element) === HTML_NAMESPACE
   );
 }
 
@@ -56,15 +78,13 @@ function markClassAsDynamic(element: Element): void {
 
 function snapshotInputClass(element: Element): void {
   if (!inputClassSnapshots.has(element)) {
-    inputClassSnapshots.set(element, element.getAttribute('class') ?? '');
+    inputClassSnapshots.set(element, getAttr(element, 'class') ?? '');
   }
 }
 
 function hasClassChangedSinceSnapshot(element: Element): boolean {
   if (!inputClassSnapshots.has(element)) return false;
-  return (
-    inputClassSnapshots.get(element) !== (element.getAttribute('class') ?? '')
-  );
+  return inputClassSnapshots.get(element) !== (getAttr(element, 'class') ?? '');
 }
 
 function isElementPathUnique(path: string, documentElement: Root): boolean {
@@ -92,7 +112,7 @@ function isElementXPathUnique(
 
 /** The type selector of the element, the case matters for non HTML elements (e.g. SVG). */
 function getTypeSelector(element: Element): string {
-  return CSS.escape(element.localName);
+  return CSS.escape(getLocalName(element));
 }
 
 function getCSSSelector(
@@ -100,13 +120,14 @@ function getCSSSelector(
   documentElement: Document
 ): string {
   let selector = getTypeSelector(element);
+  const parent = getParentNode(element);
   if (selector === 'html') {
     selector = 'body';
   } else if (element === documentElement.body) {
     selector = 'body';
-  } else if (element.parentNode) {
+  } else if (parent) {
     const parentSelector = getCSSSelector(
-      element.parentNode as HTMLElement,
+      parent as HTMLElement,
       documentElement
     );
     selector = `${parentSelector} > ${selector}`;
@@ -116,7 +137,7 @@ function getCSSSelector(
 
 function isZapDiv(node: ChildNode): boolean {
   if (node instanceof Element) {
-    return (node as Element).getAttribute('id') === ZAP_FLOATING_DIV;
+    return getAttr(node as Element, 'id') === ZAP_FLOATING_DIV;
   }
   return false;
 }
@@ -139,7 +160,7 @@ function getFormAbsoluteXPath(
   form: HTMLElement,
   documentElement: Document
 ): string {
-  const {name} = form as HTMLFormElement;
+  const name = getAttr(form, 'name');
   if (name) {
     const nameXPath = `//form[@name=${safeXPathString(name)}]`;
     if (isElementXPathUnique(nameXPath, documentElement)) {
@@ -168,11 +189,12 @@ function isUniqueClassName(
   element: HTMLElement,
   documentElement: Document
 ): boolean {
+  const classList = getClassList(element);
   return (
-    element.classList.length === 1 &&
-    element.classList.item(0) != null &&
+    classList?.length === 1 &&
+    classList.item(0) != null &&
     isStableClass(element) &&
-    isElementPathUnique(`.${element.classList.item(0)}`, documentElement)
+    isElementPathUnique(`.${classList.item(0)}`, documentElement)
   );
 }
 
@@ -180,44 +202,47 @@ function buildFullXPath(
   element: HTMLElement,
   documentElement: Document
 ): string {
-  if (!element.tagName) {
+  const tagName = getTagName(element);
+  if (!tagName) {
     return '';
   }
 
   // In HTML documents XPath name tests match only HTML elements, so others (e.g. SVG) are matched
   // by local name, in any namespace.
   const isHtml = isHtmlElement(element);
+  const localName = getLocalName(element);
   let selector = isHtml
-    ? element.tagName.toLowerCase()
-    : `*[local-name()=${safeXPathString((element as Element).localName)}]`;
+    ? tagName.toLowerCase()
+    : `*[local-name()=${safeXPathString(localName)}]`;
+  const id = getId(element);
   // The siblings the step matches, to index the element among them.
   const isMatchedSibling = (sibling: Node): boolean =>
-    sibling.nodeType === Node.ELEMENT_NODE &&
-    (sibling as Element).localName === element.localName &&
+    getNodeType(sibling) === Node.ELEMENT_NODE &&
+    getLocalName(sibling) === localName &&
     (!isHtml || isHtmlElement(sibling));
 
-  if (element.id && isElementXPathUnique(selector, documentElement)) {
-    selector += `[@id=${safeXPathString(element.id)}]`;
+  if (id && isElementXPathUnique(selector, documentElement)) {
+    selector += `[@id=${safeXPathString(id)}]`;
   } else {
     let index = 1;
-    let sibling = element.previousSibling;
+    let sibling = getPreviousSibling(element);
     let isUnique = true;
     while (sibling) {
       if (isMatchedSibling(sibling) && !isZapDiv(sibling)) {
         index += 1;
         isUnique = false;
       }
-      sibling = sibling.previousSibling;
+      sibling = getPreviousSibling(sibling);
     }
 
     if (isUnique) {
-      sibling = element.nextSibling;
+      sibling = getNextSibling(element);
       while (sibling) {
         if (isMatchedSibling(sibling)) {
           isUnique = false;
           break;
         }
-        sibling = sibling.nextSibling;
+        sibling = getNextSibling(sibling);
       }
     }
 
@@ -226,9 +251,10 @@ function buildFullXPath(
     }
   }
 
-  if (element.parentNode) {
+  const parent = getParentNode(element);
+  if (parent) {
     const parentSelector = buildFullXPath(
-      element.parentNode as HTMLElement,
+      parent as HTMLElement,
       documentElement
     );
     selector = `${parentSelector}/${selector}`;
@@ -237,11 +263,10 @@ function buildFullXPath(
 }
 
 function getXPath(element: HTMLElement, documentElement: Document): string {
-  if (!element.tagName) {
+  const tag = getTagName(element);
+  if (!tag) {
     return '';
   }
-
-  const tag = element.tagName;
 
   if (tag === 'A') {
     const text = element.textContent;
@@ -262,7 +287,8 @@ function getLocator(
 ): ElementLocator {
   const path: ElementLocator = new ElementLocator('', '');
 
-  if (element.tagName === 'FORM') {
+  const tagName = getTagName(element);
+  if (tagName === 'FORM') {
     path.type = 'xpath';
     path.element = getFormAbsoluteXPath(element, documentElement);
     return path;
@@ -273,7 +299,7 @@ function getLocator(
     const firstLabel = labelable.labels[0] as HTMLLabelElement;
     const text = firstLabel.textContent;
     if (text) {
-      const tag = element.tagName.toLowerCase();
+      const tag = tagName.toLowerCase();
       const labelXPath = `//${tag}[@id=//label[text()=${safeXPathString(text)}]/@for]`;
       if (isElementXPathUnique(labelXPath, documentElement)) {
         path.type = 'xpath';
@@ -284,14 +310,15 @@ function getLocator(
   }
 
   const labelFor =
-    element.tagName === 'LABEL' ? (element as HTMLLabelElement).htmlFor : '';
+    tagName === 'LABEL' ? (element as HTMLLabelElement).htmlFor : '';
   const labelForSelector = labelFor
     ? `label[for=${JSON.stringify(labelFor)}]`
     : '';
 
-  if (element.id) {
+  const id = getId(element);
+  if (id) {
     path.type = 'id';
-    path.element = element.id;
+    path.element = id;
   } else if (
     labelForSelector &&
     isElementPathUnique(labelForSelector, documentElement)
@@ -300,7 +327,7 @@ function getLocator(
     path.element = labelForSelector;
   } else if (isUniqueClassName(element, documentElement)) {
     path.type = 'className';
-    path.element = `${element.classList.item(0)}`;
+    path.element = `${getClassList(element)?.item(0)}`;
   } else {
     const selector = getCSSSelector(element, documentElement);
     if (selector && isElementPathUnique(selector, documentElement)) {
@@ -320,14 +347,16 @@ function getLocator(
 
 /** Gets a selector, by id or class, that is unique in the root, if there is one. */
 function getUniqueRootSelector(element: Element, root: Root): string | null {
-  if (element.id) {
-    const idSelector = `#${CSS.escape(element.id)}`;
+  const id = getId(element);
+  if (id) {
+    const idSelector = `#${CSS.escape(id)}`;
     if (isElementPathUnique(idSelector, root)) {
       return idSelector;
     }
   }
-  if (element.classList.length === 1 && isStableClass(element)) {
-    const classSelector = `.${CSS.escape(element.classList.item(0) as string)}`;
+  const classList = getClassList(element);
+  if (classList?.length === 1 && isStableClass(element)) {
+    const classSelector = `.${CSS.escape(classList.item(0) as string)}`;
     if (isElementPathUnique(classSelector, root)) {
       return classSelector;
     }
@@ -346,15 +375,17 @@ function isFirstMatch(selector: string, element: Element, root: Root): boolean {
 
 function getNthOfType(element: Element): string {
   let index = 1;
-  let sibling = element.previousElementSibling;
+  const localName = getLocalName(element);
+  const namespaceURI = getNamespaceURI(element);
+  let sibling = getPreviousElementSibling(element);
   while (sibling) {
     if (
-      sibling.localName === element.localName &&
-      sibling.namespaceURI === element.namespaceURI
+      getLocalName(sibling) === localName &&
+      getNamespaceURI(sibling) === namespaceURI
     ) {
       index += 1;
     }
-    sibling = sibling.previousElementSibling;
+    sibling = getPreviousElementSibling(sibling);
   }
   return `${getTypeSelector(element)}:nth-of-type(${index})`;
 }
@@ -377,7 +408,8 @@ function getRootCssSelector(element: Element, root: Root): string {
     if (isElementPathUnique(suffix, root)) {
       return suffix;
     }
-    current = current.parentNode === root ? null : current.parentElement;
+    current =
+      getParentNode(current) === root ? null : getParentElement(current);
     const anchor: string | null = current
       ? getUniqueRootSelector(current, root)
       : null;
@@ -410,7 +442,7 @@ function getPath(
   element: HTMLElement,
   documentElement: Document | ShadowRoot
 ): ElementLocator {
-  const root = element.getRootNode();
+  const root = getRootNodeOf(element);
   if (isDocument(root)) {
     // The element might be slotted into the given shadow root, locate it in its own document.
     return getLocator(element, root);
@@ -419,7 +451,9 @@ function getPath(
     // Not connected.
     return getLocator(
       element,
-      isDocument(documentElement) ? documentElement : element.ownerDocument
+      isDocument(documentElement)
+        ? documentElement
+        : (getOwnerDocument(element) as Document)
     );
   }
 
@@ -427,6 +461,7 @@ function getPath(
   let current: Node = root;
   while (isShadowRoot(current)) {
     const {host} = current;
+    // Forms cannot be shadow hosts, no controls shadow the method.
     const hostRoot = host.getRootNode() as Root;
     hosts.unshift(getRootCssSelector(host, hostRoot));
     current = hostRoot;
@@ -443,10 +478,10 @@ function getPath(
  */
 function getShadowRoot(element: Element): ShadowRoot | null {
   // Firefox.
-  if ('openOrClosedShadowRoot' in element) {
+  if (hasNativeProperty(element, 'openOrClosedShadowRoot')) {
     return (
-      (element as Element & {openOrClosedShadowRoot: ShadowRoot | null})
-        .openOrClosedShadowRoot ?? null
+      getNativeProperty<ShadowRoot | null>(element, 'openOrClosedShadowRoot') ??
+      null
     );
   }
   // Chrome and Edge.
@@ -468,7 +503,7 @@ function getShadowRoot(element: Element): ShadowRoot | null {
       return null;
     }
   }
-  return element.shadowRoot;
+  return getNativeProperty<ShadowRoot | null>(element, 'shadowRoot') ?? null;
 }
 
 // The elements reported on their own, not as pointer elements.
@@ -485,23 +520,24 @@ const LINK_TAG_NAMES = new Set(['A', 'AREA']);
 
 function isInteractableTag(el: Element): boolean {
   if (isHtmlElement(el)) {
-    if (LINK_TAG_NAMES.has(el.tagName)) {
-      return el.hasAttribute('href');
+    const tagName = getTagName(el);
+    if (LINK_TAG_NAMES.has(tagName)) {
+      return hasAttr(el, 'href');
     }
-    return INTERACTABLE_TAG_NAMES.has(el.tagName);
+    return INTERACTABLE_TAG_NAMES.has(tagName);
   }
   return isSvgLink(el) && getLinkHref(el) !== null;
 }
 
 function hasInteractableTagAncestor(el: Element): boolean {
-  let parent = el.parentElement;
+  let parent = getParentElement(el);
   let depth = 0;
   // Do not traverse the whole tree.
   while (parent && depth < 15) {
     if (isInteractableTag(parent)) {
       return true;
     }
-    parent = parent.parentElement;
+    parent = getParentElement(parent);
     depth += 1;
   }
   return false;
@@ -509,7 +545,7 @@ function hasInteractableTagAncestor(el: Element): boolean {
 
 function getWindow(el: Element): Window {
   // The element might be of another window (realm), whose getComputedStyle is needed.
-  return el.ownerDocument.defaultView ?? window;
+  return getOwnerDocument(el)?.defaultView ?? window;
 }
 
 function hasPointerStyle(el: Element): boolean {
@@ -520,7 +556,8 @@ function hasPointerStyle(el: Element): boolean {
 function isHiddenByParent(el: Element): boolean {
   let node: Element | null = el;
   while (node) {
-    const nodeStyle = node.ownerDocument.defaultView?.getComputedStyle(node);
+    const nodeStyle =
+      getOwnerDocument(node)?.defaultView?.getComputedStyle(node);
     if (
       nodeStyle?.display === 'none' ||
       nodeStyle?.opacity === '0' ||
@@ -529,21 +566,22 @@ function isHiddenByParent(el: Element): boolean {
     ) {
       return true;
     }
-    node = node.parentElement;
+    node = getParentElement(node);
   }
   return false;
 }
 
 function isSvgElement(el: Element): el is SVGElement {
-  return el.namespaceURI === SVG_NAMESPACE;
+  return getNamespaceURI(el) === SVG_NAMESPACE;
 }
 
 function hasSize(el: HTMLElement | SVGElement): boolean {
   if (isHtmlElement(el)) {
-    return el.offsetWidth > 0 || el.offsetHeight > 0;
+    const offset = getOffsetSize(el);
+    return offset.width > 0 || offset.height > 0;
   }
   // SVG elements have no offset size.
-  const rect = el.getBoundingClientRect();
+  const rect = getBoundingRect(el);
   return rect.width > 0 || rect.height > 0;
 }
 
@@ -553,13 +591,11 @@ function getInteractableState(el: Element): InteractableState {
     return {visible: false, enabled: false, pointer: false};
   }
 
-  const enabled =
-    !(el as Element & {disabled?: boolean}).disabled &&
-    el.getAttribute('aria-disabled') !== 'true';
+  const enabled = !isDisabled(el) && getAttr(el, 'aria-disabled') !== 'true';
 
   const s = getWindow(el).getComputedStyle(el);
   const visible =
-    el.getAttribute('aria-hidden') !== 'true' &&
+    getAttr(el, 'aria-hidden') !== 'true' &&
     s.display !== 'none' &&
     s.visibility !== 'hidden' &&
     s.visibility !== 'collapse' &&

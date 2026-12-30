@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Elements inside SVG `a` elements were reported as separate pointer elements.
 - Locators of SVG elements, recorded or reported, did not match them.
 - `a` elements without an `href`, and their child elements, were not reported as pointer elements.
+- Forms with controls named like form properties (e.g. `name`, `id`) were not reported, located, or submitted correctly (Issue 442).
 
 ## 0.3.4 - 2026-12-16
 ### Added

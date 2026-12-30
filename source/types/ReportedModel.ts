@@ -18,11 +18,24 @@
  * limitations under the License.
  */
 import {ElementLocator} from './zestScript/ZestStatement';
+import {
+  getAttr,
+  getAttrNS,
+  getId,
+  getLocalName,
+  getNamespaceURI,
+  getNodeName,
+  getTagName,
+  getTextContent,
+  hasAttr,
+} from '../utils/domProperties';
 import {SVG_NAMESPACE, XLINK_NAMESPACE} from '../utils/constants';
 
 /** Tells whether the element is an SVG A element, a link if it has an href. */
 function isSvgLink(element: Element): boolean {
-  return element.namespaceURI === SVG_NAMESPACE && element.localName === 'a';
+  return (
+    getNamespaceURI(element) === SVG_NAMESPACE && getLocalName(element) === 'a'
+  );
 }
 
 /**
@@ -31,8 +44,7 @@ function isSvgLink(element: Element): boolean {
  */
 function getLinkHref(element: Element): string | null {
   return (
-    element.getAttribute('href') ??
-    element.getAttributeNS(XLINK_NAMESPACE, 'href')
+    getAttr(element, 'href') ?? getAttrNS(element, XLINK_NAMESPACE, 'href')
   );
 }
 
@@ -133,21 +145,22 @@ class ReportedElement extends ReportedObject {
   public elementLocator: ElementLocator | undefined;
 
   public constructor(element: Element, url: string, type = 'nodeAdded') {
+    const tagName = getTagName(element);
     super(
       type,
-      element.tagName,
-      element.id,
-      element.nodeName,
-      element.textContent,
+      tagName,
+      getId(element),
+      getNodeName(element),
+      getTextContent(element),
       url
     );
-    if (element.tagName === 'A' || element.tagName === 'AREA') {
+    if (tagName === 'A' || tagName === 'AREA') {
       // This gets the full URL rather than a relative one
       const a = element as HTMLAnchorElement | HTMLAreaElement;
       this.href = a.toString();
-    } else if (element.tagName === 'FORM') {
+    } else if (tagName === 'FORM') {
       this.formId = Array.prototype.slice.call(document.forms).indexOf(element);
-    } else if (element.tagName === 'INPUT') {
+    } else if (tagName === 'INPUT') {
       // Capture extra useful info for input elements
       const input: HTMLInputElement = element as HTMLInputElement;
       this.tagType = input.type;
@@ -157,14 +170,14 @@ class ReportedElement extends ReportedObject {
         // This will not work if form tags are not used
         this.formId = Array.prototype.slice.call(document.forms).indexOf(form);
       }
-    } else if (element.tagName === 'TEXTAREA') {
+    } else if (tagName === 'TEXTAREA') {
       const textarea: HTMLTextAreaElement = element as HTMLTextAreaElement;
       this.text = textarea.value;
       const {form} = textarea;
       if (form) {
         this.formId = Array.prototype.slice.call(document.forms).indexOf(form);
       }
-    } else if (element.tagName === 'SELECT') {
+    } else if (tagName === 'SELECT') {
       const select: HTMLSelectElement = element as HTMLSelectElement;
       this.text = select.value;
       const {form} = select;
@@ -176,10 +189,10 @@ class ReportedElement extends ReportedObject {
       if (href !== null) {
         this.href = resolveHref(href, element.baseURI);
       }
-    } else if (element.hasAttribute('href')) {
+    } else if (hasAttr(element, 'href')) {
       // Not resolved, ZAP would request it, the href of other elements (e.g. SVG use or image)
       // is usually a resource, not a page.
-      this.href = element.getAttribute('href');
+      this.href = getAttr(element, 'href');
     }
   }
 

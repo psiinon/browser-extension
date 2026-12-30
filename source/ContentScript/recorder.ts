@@ -40,6 +40,18 @@ import {
   snapshotInputClass,
 } from './util';
 import {describeShadowElement, downloadJson} from '../utils/util';
+import {
+  callNativeMethod,
+  getBoundingRect,
+  getNativeProperty,
+  getNodeType,
+  getOffsetSize,
+  getOwnerDocument,
+  getParentNode,
+  getRootNodeOf,
+  getTagName,
+  querySelectorAllOf,
+} from '../utils/domProperties';
 import {profileSync} from '../utils/profileStorage';
 import {
   DEFAULT_WINDOW_HANDLE,
@@ -237,7 +249,11 @@ class Recorder {
       const timeSinceInteraction = Date.now() - this.lastUserInteractionTime;
       const mouseDownWasOnTarget =
         this.lastMouseDownTarget !== null &&
-        clickTarget.contains(this.lastMouseDownTarget as Node);
+        callNativeMethod<boolean>(
+          clickTarget,
+          'contains',
+          this.lastMouseDownTarget
+        );
       if (
         timeSinceInteraction >= this.USER_INTERACTION_WINDOW_MS ||
         !mouseDownWasOnTarget
@@ -574,6 +590,7 @@ class Recorder {
   }
 
   processFrame(frame: Element, level: number): void {
+    // Frames have no controls that could shadow the method, unlike forms.
     if (isShadowRoot(frame.getRootNode())) {
       // Not in the frames of the window, there is no index to switch to it.
       console.warn('ZAP Not recording in a frame in a shadow root', frame);
@@ -625,9 +642,9 @@ class Recorder {
   }
 
   processFrames(element: Document | ShadowRoot | Element, level: number): void {
-    element
-      .querySelectorAll('frame, iframe')
-      .forEach((frame) => this.processFrame(frame, level + 1));
+    querySelectorAllOf(element, 'frame, iframe').forEach((frame) =>
+      this.processFrame(frame, level + 1)
+    );
   }
 
   indexOfFrame(element: Element): number {
@@ -700,10 +717,10 @@ class Recorder {
     level: number,
     frame: number
   ): void {
-    if (container.nodeType === Node.ELEMENT_NODE) {
+    if (getNodeType(container) === Node.ELEMENT_NODE) {
       this.trackShadowHost(container as Element, level, frame);
     }
-    const doc = container.ownerDocument ?? (container as Document);
+    const doc = getOwnerDocument(container) ?? (container as Document);
     // Cheaper than querying all elements
     const walker = doc.createTreeWalker(container, NodeFilter.SHOW_ELEMENT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -718,7 +735,7 @@ class Recorder {
     frame: number
   ): void {
     added.forEach((el) => {
-      for (let p = el.parentNode; p; p = p.parentNode) {
+      for (let p = getParentNode(el); p; p = getParentNode(p as Node)) {
         if (added.has(p as Element)) return;
       }
       this.trackShadowHosts(el, level, frame);
@@ -745,7 +762,7 @@ class Recorder {
           type,
           (event: Event) => {
             const target = event.target as Node | null;
-            if (target?.nodeType === Node.ELEMENT_NODE) {
+            if (target && getNodeType(target) === Node.ELEMENT_NODE) {
               this.trackPendingShadowHost(target as Element);
             }
           },
@@ -822,12 +839,13 @@ class Recorder {
         if (mutation.type === 'childList') {
           // Use node type instead of instanceof as it does not work reliably
           if (
-            mutation.target.nodeType === Node.ELEMENT_NODE ||
+            getNodeType(mutation.target) === Node.ELEMENT_NODE ||
             // The top level children of a shadow root.
-            mutation.target.nodeType === Node.DOCUMENT_FRAGMENT_NODE
+            getNodeType(mutation.target) === Node.DOCUMENT_FRAGMENT_NODE
           ) {
             // Look for added input elements
-            const inputs = (mutation.target as Element).querySelectorAll(
+            const inputs = querySelectorAllOf<HTMLInputElement>(
+              mutation.target as Element,
               'input'
             );
             for (let j = 0; j < inputs.length; j += 1) {
@@ -849,10 +867,10 @@ class Recorder {
             }
 
             mutation.addedNodes.forEach((node) => {
-              if (node.nodeType === Node.ELEMENT_NODE) {
+              if (getNodeType(node) === Node.ELEMENT_NODE) {
                 const el = node as Element;
                 added.add(el);
-                const tag = el.tagName;
+                const tag = getTagName(el);
                 if (tag === 'IFRAME' || tag === 'FRAME') {
                   this.processFrame(el, level + 1);
                 } else {
@@ -886,11 +904,12 @@ class Recorder {
     }
 
     // Check layout dimensions
-    if (el.offsetWidth <= 0 && el.offsetHeight <= 0) {
+    const offset = getOffsetSize(el);
+    if (offset.width <= 0 && offset.height <= 0) {
       return false;
     }
 
-    const rect = el.getBoundingClientRect();
+    const rect = getBoundingRect(el);
 
     // Check rendered size
     if (rect.width === 0 || rect.height === 0) {
@@ -913,7 +932,8 @@ class Recorder {
     allowTransparent = false
   ): boolean {
     if (!this.active) return this.active;
-    if (element.className === ZAP_FLOATING_DIV_ELEMENTS) return false;
+    if (getNativeProperty(element, 'className') === ZAP_FLOATING_DIV_ELEMENTS)
+      return false;
     this.trackPendingShadowHost(element);
     // The events are also seen, retargeted, by the listeners of the outer roots; the ones of the
     // shadow root handle them.
@@ -936,7 +956,7 @@ class Recorder {
    */
   private trackPendingShadowHost(element: Element): void {
     if (this.shadowHosts.has(element)) return;
-    const position = this.rootFrames.get(element.getRootNode());
+    const position = this.rootFrames.get(getRootNodeOf(element));
     if (position && getShadowRoot(element)) {
       this.trackShadowHosts(element, position.level, position.frame);
     }
@@ -957,7 +977,7 @@ class Recorder {
     const origin = event.composedPath()[0];
     if (origin && origin !== target) return true;
     // The origin is known for open roots, it is the host itself.
-    if (target.shadowRoot) return false;
+    if (getNativeProperty(target, 'shadowRoot')) return false;
     const root = getShadowRoot(target);
     if (!root) return false;
     // Mouse events activated otherwise (e.g. keyboard) have no meaningful position (detail 0).

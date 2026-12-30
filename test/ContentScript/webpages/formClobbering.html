@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Form Clobbering</title>
+  <style>
+    form { padding: 8px; }
+  </style>
+</head>
+<body>
+  <script>
+    // Sibling forms, each with a control that shadows a form property (by name or id) and the
+    // elements reported by the extension, none with an id, label or class. Some also in a shadow
+    // root. With the "ref" param the controls do not shadow the properties, for reference. The
+    // "Add fields" button adds more fields to all the forms, at once.
+    const PROPS = [
+      'name', 'id', 'tagName', 'nodeName', 'nodeType', 'textContent', 'getAttribute',
+      'hasAttribute', 'getRootNode', 'parentNode', 'parentElement', 'previousSibling',
+      'nextSibling', 'previousElementSibling', 'localName', 'namespaceURI', 'classList',
+      'ownerDocument', 'disabled', 'offsetWidth', 'offsetHeight', 'requestSubmit',
+      'scrollIntoView', 'focus', 'click', 'dispatchEvent', 'getBoundingClientRect', 'matches',
+      'querySelectorAll', 'getElementsByTagName', 'contains', 'className', 'shadowRoot',
+      'openOrClosedShadowRoot',
+    ];
+    const SHADOW_PROPS = [
+      'id', 'classList', 'localName', 'namespaceURI', 'previousElementSibling', 'parentNode',
+      'parentElement', 'getRootNode',
+    ];
+    // Read by the tests.
+    document.documentElement.dataset.props = PROPS.join(',');
+    document.documentElement.dataset.shadowProps = SHADOW_PROPS.join(',');
+    const CONTROLS = ['input', 'textarea', 'select', 'button', 'fieldset', 'output', 'object', 'img'];
+    const prefix = new URLSearchParams(window.location.search).has('ref') ? 'ref-' : '';
+
+    function control(i, prop) {
+      const attr = `${i % 2 === 0 ? 'name' : 'id'}="${prefix}${prop}"`;
+      switch (CONTROLS[i % CONTROLS.length]) {
+        case 'input': return `<input ${attr} value="control ${i}">`;
+        case 'textarea': return `<textarea ${attr}></textarea>`;
+        case 'select': return `<select ${attr}></select>`;
+        case 'button': return `<button type="button" ${attr}></button>`;
+        case 'fieldset': return `<fieldset ${attr}></fieldset>`;
+        case 'output': return `<output ${attr}></output>`;
+        case 'object': return `<object ${attr}></object>`;
+        default: return `<img ${attr} alt="">`;
+      }
+    }
+
+    // The texts are unique, the extension does not report the same element twice.
+    function forms(props, formPrefix) {
+      return props.map((prop) => {
+        const i = PROPS.indexOf(prop);
+        return `<form name="${formPrefix}${prop}">` +
+          control(i, prop) +
+          '<input type="text">' +
+          '<input type="checkbox">' +
+          '<input type="radio">' +
+          '<textarea></textarea>' +
+          `<select><option>Option ${i}</option></select>` +
+          `<a href="linkedpage1.html">Link ${i}</a>` +
+          `<details><summary>Summary ${i}</summary></details>` +
+          `<svg width="80" height="20"><a href="linkedpage1.html"><text y="15">SVG link ${i}</text></a></svg>` +
+          `<span style="cursor: pointer">Pointer ${i}</span>` +
+          `<button type="submit">Submit ${i}</button>` +
+          '</form>';
+      }).join('');
+    }
+
+    document.body.insertAdjacentHTML('beforeend', forms(PROPS, 'f-'));
+    const host = document.createElement('div');
+    host.id = 'host';
+    document.body.appendChild(host);
+    const root = host.attachShadow({mode: 'open'});
+    // The styles of the page do not apply in the shadow root.
+    root.innerHTML = `<style>${document.querySelector('style').textContent}</style>` +
+      forms(SHADOW_PROPS, 's-');
+    document.body.insertAdjacentHTML('beforeend',
+      '<button type="button" id="add-fields">Add fields</button>');
+
+    function addFields() {
+      [...document.querySelectorAll('form'), ...root.querySelectorAll('form')].forEach((form) => {
+        const i = PROPS.indexOf(nameOf(form).substring(2));
+        Element.prototype.insertAdjacentHTML.call(form, 'beforeend',
+          `<input type="text"><button type="button">Added ${i}</button>`);
+      });
+    }
+    document.getElementById('add-fields').addEventListener('click', addFields);
+
+    // What was done, read with the DOM's own methods as the forms are clobbered.
+    const log = [];
+    const nameOf = (form) => Element.prototype.getAttribute.call(form, 'name');
+    function onSubmit(event) {
+      event.preventDefault();
+      const form = event.target;
+      const inputs = Element.prototype.querySelectorAll.call(form, 'input[type=text]');
+      const input = inputs[inputs.length - 1];
+      log.push(`submitted:${nameOf(form)}:${input.value}`);
+      document.documentElement.dataset.log = log.join(',');
+    }
+    function onClick(event) {
+      // The click on a form in the shadow root is retargeted to the host in the document.
+      const target = event.composedPath()[0];
+      if (target instanceof HTMLFormElement) {
+        log.push(`clicked:${nameOf(target)}`);
+        document.documentElement.dataset.log = log.join(',');
+      }
+    }
+    // The submit event is not composed, it does not leave the shadow root.
+    [document, root].forEach((node) => node.addEventListener('submit', onSubmit));
+    document.addEventListener('click', onClick);
+  </script>
+</body>
+</html>

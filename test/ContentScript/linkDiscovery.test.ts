@@ -416,10 +416,13 @@ describe('getInteractableState', () => {
     document.body.innerHTML =
       '<svg xmlns="http://www.w3.org/2000/svg"><a href="/svg"><text>svg</text></a></svg>';
     const a = document.querySelector('svg a') as Element;
-    a.getBoundingClientRect = (): DOMRect =>
-      ({width: 20, height: 10}) as DOMRect;
+    // On the prototype, the DOM's own methods are used, not the element's properties.
+    const rect = jest
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({width: 20, height: 10} as DOMRect);
     // When
     const state = getInteractableState(a);
+    rect.mockRestore();
     // Then
     expect(state).toEqual({visible: true, enabled: true, pointer: false});
   });

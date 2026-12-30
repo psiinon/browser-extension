@@ -459,7 +459,8 @@ function integrationTests(
   async function replayRecording(
     mode: string,
     pageUrl: string,
-    readResult: (wd: WebDriver) => Promise<string>
+    readResult: (wd: WebDriver) => Promise<string>,
+    timeout?: number
   ): Promise<{rows: string[]; result: string}> {
     const wd = await driver.getWebDriver();
     await driver.toggleRecording();
@@ -480,7 +481,7 @@ function integrationTests(
     );
     await wd.findElement(By.css(`#run-mode option[value="${mode}"]`)).click();
     await wd.findElement(By.id('run-btn')).click();
-    const rows = await replayFinished(wd);
+    const rows = await replayFinished(wd, timeout);
     let result = '';
     for (const handle of await wd.getAllWindowHandles()) {
       await wd.switchTo().window(handle);
@@ -1184,6 +1185,189 @@ function integrationTests(
         120000
       );
     });
+  });
+
+  describe('Should handle form controls shadowing form properties', () => {
+    // The props used when recording and replaying, the others are covered by the reports.
+    const REPLAY_PROPS = [
+      'tagName',
+      'nodeType',
+      'parentNode',
+      'ownerDocument',
+      'getRootNode',
+      'disabled',
+      'offsetWidth',
+      'offsetHeight',
+      'getBoundingClientRect',
+      'contains',
+      'className',
+      'shadowRoot',
+      'openOrClosedShadowRoot',
+      'requestSubmit',
+      'scrollIntoView',
+      'focus',
+      'click',
+      'dispatchEvent',
+      'matches',
+      'querySelectorAll',
+    ];
+    // The forms whose fields added after load are recorded, besides the last form, which is not
+    // if any other stops the processing of the changes.
+    const ADDED_PROPS = ['nodeType', 'querySelectorAll'];
+
+    /** The props that the controls of the forms shadow, in the document and in the root. */
+    async function readProps(
+      wd: WebDriver
+    ): Promise<{props: string[]; shadowProps: string[]}> {
+      const [props, shadowProps] = (await wd.executeScript(
+        'const {props, shadowProps} = document.documentElement.dataset; return [props, shadowProps];'
+      )) as string[];
+      return {props: props.split(','), shadowProps: shadowProps.split(',')};
+    }
+
+    const url = (query = ''): string =>
+      `http://localhost:${_HTTPPORT}/webpages/formClobbering.html${query}`;
+
+    /** The elements reported, independent of the page URL and of the reference controls. */
+    function reportedElements(pageUrl: string): string[] {
+      const reports = actualData
+        .filter(
+          (data) =>
+            (data as {body?: {objectJson?: {type?: string}}}).body?.objectJson
+              ?.type === 'nodeAdded'
+        )
+        .map((data) =>
+          JSON.stringify(data).split(pageUrl).join('').split('ref-').join('')
+        );
+      return Array.from(new Set(reports)).sort();
+    }
+
+    async function loadAndAddFields(
+      wd: WebDriver,
+      pageUrl: string
+    ): Promise<void> {
+      await wd.get(pageUrl);
+      const {props} = await readProps(wd);
+      const reported = (text: string): boolean =>
+        reportedElements(pageUrl).some((r) => r.includes(`"${text}"`));
+      await expectEventually(() => {
+        expect(reported(`Pointer ${props.length - 1}`)).toBe(true);
+      });
+      await wd.findElement(By.id('add-fields')).click();
+      await expectEventually(() => {
+        expect(reported(`Added ${props.length - 1}`)).toBe(true);
+      });
+    }
+
+    test('reported', async () => {
+      // Given
+      await enableZapEvents(server, driver);
+      const wd = await driver.getWebDriver();
+      await loadAndAddFields(wd, url('?ref'));
+      await eventsProcessed();
+      const expected = reportedElements(url('?ref'));
+      actualData.length = 0;
+      // When
+      await loadAndAddFields(wd, url());
+      // Then
+      await expectEventually(() => {
+        expect(reportedElements(url())).toEqual(expected);
+      });
+    }, 60000);
+
+    // WebDriver's element commands hang with some inRoot properties (e.g. parentNode), so
+    // just scripts, with the DOM's own methods, and the mouse and keyboard are used.
+    const FORM = `const [name, inRoot] = arguments;
+      const root = inRoot ? document.getElementById('host').shadowRoot : document;
+      const form = root.querySelector('form[name="' + name + '"]');`;
+
+    async function clickForm(
+      wd: WebDriver,
+      name: string,
+      inRoot: boolean
+    ): Promise<void> {
+      // Once the form stops moving, Firefox might still be scrolling to the previous input.
+      const {x, y} = (await wd.executeAsyncScript(
+        `${FORM}
+        const done = arguments[arguments.length - 1];
+        Element.prototype.scrollIntoView.call(form, {block: 'center', behavior: 'instant'});
+        let top = NaN;
+        const settled = () => {
+          const rect = Element.prototype.getBoundingClientRect.call(form);
+          if (rect.top !== top) {
+            top = rect.top;
+            Element.prototype.scrollIntoView.call(form, {block: 'center', behavior: 'instant'});
+            requestAnimationFrame(() => requestAnimationFrame(settled));
+            return;
+          }
+          // In the left padding, which no child overflows, to click the form itself.
+          done({
+            x: Math.round(rect.left + 3),
+            y: Math.round(rect.top + rect.height / 2),
+          });
+        };
+        settled();`,
+        name,
+        inRoot
+      )) as {x: number; y: number};
+      await wd.actions().move({x, y}).click().perform();
+    }
+
+    async function typeInFormAndSubmit(
+      wd: WebDriver,
+      name: string,
+      value: string,
+      inRoot: boolean
+    ): Promise<void> {
+      // The last, which is the one added, if any.
+      await wd.executeScript(
+        `${FORM}
+        const inputs = Element.prototype.querySelectorAll.call(form, 'input[type=text]');
+        inputs[inputs.length - 1].focus({preventScroll: true});`,
+        name,
+        inRoot
+      );
+      await wd.actions().sendKeys(value, Key.ENTER).perform();
+    }
+
+    const readLog = async (wd: WebDriver): Promise<string> =>
+      String(
+        await wd.executeScript('return document.documentElement.dataset.log')
+      );
+
+    test('recorded and replayed', async () => {
+      // Given
+      // Many statements, replayed without delay.
+      await driver.setStatementDelay(0);
+      const wd = await recordPage(url());
+      const {props, shadowProps} = await readProps(wd);
+      expect(props).toEqual(expect.arrayContaining(REPLAY_PROPS));
+      const expected: string[] = [];
+      const forms = [
+        ...REPLAY_PROPS.map((prop) => ({name: `f-${prop}`, inRoot: false})),
+        ...shadowProps.map((prop) => ({name: `s-${prop}`, inRoot: true})),
+      ];
+      for (const {name, inRoot} of forms) {
+        await clickForm(wd, name, inRoot);
+        await typeInFormAndSubmit(wd, name, `v-${name}`, inRoot);
+        expected.push(`clicked:${name}`, `submitted:${name}:v-${name}`);
+      }
+      await wd.findElement(By.id('add-fields')).click();
+      for (const prop of [...ADDED_PROPS, props[props.length - 1]]) {
+        const name = `f-${prop}`;
+        await typeInFormAndSubmit(wd, name, `a-${name}`, false);
+        expected.push(`submitted:${name}:a-${name}`);
+      }
+      await expectEventually(async () => {
+        expect(await readLog(wd)).toBe(expected.join(','));
+      });
+      // When
+      // Firefox takes about a second for each statement, even without delay.
+      const replay = await replayRecording('tab', url(), readLog, 300000);
+      // Then
+      expect(states(replay.rows).filter((s) => s === 'failed')).toEqual([]);
+      expect(replay.result).toBe(expected.join(','));
+    }, 450000);
   });
 
   test('Should record click that does not bubble', async () => {
